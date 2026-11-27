@@ -1,0 +1,28 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'levegildoalfredo@gmail.com';
+    }
+
+    // Capas dos e-books (leitura pública, escrita apenas administrador)
+    match /covers/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    // Ficheiros originais PDF e EPUB (totalmente privados, sem URL público)
+    match /ebooks_files/{ebookId}/{fileName} {
+      allow read: if false;
+      allow write: if isAdmin() && request.resource.size < 100 * 1024 * 1024;
+    }
+
+    // Bloqueio padrão
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

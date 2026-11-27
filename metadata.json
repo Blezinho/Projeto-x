@@ -1,0 +1,6 @@
+{
+  "name": "Pagefy",
+  "description": "Plataforma moçambicana de leitura digital. Adquire direitos de leitura de e-books em PDF e EPUB com pagamento via M-Pesa ou e-Mola.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

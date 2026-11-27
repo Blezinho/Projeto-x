@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Utilizador registado na plataforma Pagefy (leitor ou administrador).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "createdAt"]
+    },
+    "Ebook": {
+      "title": "Ebook",
+      "description": "E-book disponível no catálogo da Pagefy.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "author": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "niche": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MZN"] },
+        "coverUrl": { "type": "string", "maxLength": 300000 },
+        "filePath": { "type": "string", "maxLength": 500 },
+        "fileType": { "type": "string", "enum": ["pdf", "epub"] },
+        "status": { "type": "string", "enum": ["draft", "published", "unlisted"] },
+        "salesCount": { "type": "number" },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "author", "description", "niche", "price", "currency",
+        "coverUrl", "filePath", "fileType", "status",
+        "salesCount", "ratingAvg", "ratingCount", "createdAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Pedido de acesso de leitura a um e-book via marketplace ou link de venda.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^PGF-[A-Z0-9]{4,10}$", "maxLength": 20 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookTitle": { "type": "string", "maxLength": 160 },
+        "agreedPrice": { "type": "number" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "buyerPhone": { "type": "string", "maxLength": 32 },
+        "origin": { "type": "string", "enum": ["marketplace", "whatsapp_link"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled", "refunded"] },
+        "payment": { "type": "object" },
+        "activationToken": { "type": "string", "maxLength": 128 },
+        "activationExpiresAt": { "type": "string", "format": "date-time" },
+        "activationUsedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ebookId", "ebookTitle", "agreedPrice", "origin", "status", "createdAt"]
+    },
+    "ActivationToken": {
+      "title": "ActivationToken",
+      "description": "Token privado de uso único (48h) para activar uma compra originada no WhatsApp.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookTitle": { "type": "string", "maxLength": 160 },
+        "buyerPhone": { "type": "string", "maxLength": 32 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "expiresAtTs": { "type": "object" },
+        "revoked": { "type": "boolean" },
+        "usedAt": { "type": "string", "format": "date-time" },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "confirmedPhone": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "ebookId", "ebookTitle", "buyerPhone", "expiresAt", "expiresAtTs", "revoked", "createdAt"]
+    },
+    "Entitlement": {
+      "title": "Entitlement",
+      "description": "Direito de leitura activo ou revogado associado a um utilizador e e-book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "orderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "guaranteeEndsAt": { "type": "string", "format": "date-time" },
+        "history": { "type": "array" }
+      },
+      "required": ["userId", "ebookId", "orderId", "status", "grantedAt", "guaranteeEndsAt", "history"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Posição actual de leitura guardada por utilizador e e-book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "position": { "type": "string", "maxLength": 500 },
+        "percent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ebookId", "position", "percent", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Marcador de página ou passagem guardado pelo utilizador.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "position": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ebookId", "position", "label", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Avaliação verificada de um leitor sobre um e-book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 1200 },
+        "verified": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "ebookId", "rating", "verified", "hidden", "createdAt", "updatedAt"]
+    },
+    "Refund": {
+      "title": "Refund",
+      "description": "Pedido de devolução dentro do prazo de garantia.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "refundReference": { "type": "string", "maxLength": 120 },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "ebookId", "requestedAt", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Perfis privados dos utilizadores e respectivo papel (role)."
+    },
+    "/ebooks/{ebookId}": {
+      "schema": { "$ref": "#/entities/Ebook" },
+      "description": "Catálogo de e-books da plataforma."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Pedidos de compra via marketplace ou venda directa por WhatsApp."
+    },
+    "/activationTokens/{token}": {
+      "schema": { "$ref": "#/entities/ActivationToken" },
+      "description": "Tokens de activação de uso único (48h) para compras via WhatsApp."
+    },
+    "/entitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/Entitlement" },
+      "description": "Direitos de leitura e histórico de concessão/revogação."
+    },
+    "/readingProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/ReadingProgress" },
+      "description": "Progresso de leitura por utilizador e e-book."
+    },
+    "/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Marcadores guardados pelos leitores."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Avaliações verificadas nos e-books."
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/Refund" },
+      "description": "Pedidos de devolução e referências de reembolso."
+    }
+  }
+}

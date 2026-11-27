@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --pagefy-brand: #25A7E0;
+    --pagefy-action: #006C98;
+    --pagefy-action-hover: #005676;
+    --pagefy-gold: #F29A0A;
+    --pagefy-tint: #EAF7FD;
+    --pagefy-surface: #FFFFFF;
+    --pagefy-bg: #F5F8FB;
+    --pagefy-ink: #152635;
+    --pagefy-muted: #526575;
+    --pagefy-border: #D6E1E9;
+    --pagefy-input-border: #798B99;
+    --pagefy-success: #217346;
+    --pagefy-warning: #8A5700;
+    --pagefy-danger: #B42318;
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 16px;
+    color: #152635;
+    background-color: #F5F8FB;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: #F5F8FB;
+    color: #152635;
+    line-height: 1.5;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.font-reader-serif {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+.font-reader-sans {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  .pagefy-protected-reader {
+    display: none !important;
+  }
+  .pagefy-print-block {
+    display: block !important;
+  }
+}

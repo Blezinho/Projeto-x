@@ -1,0 +1,435 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isEmailVerified()
+        && (
+          request.auth.token.email == 'levegildoalfredo@gmail.com'
+          || (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+          )
+        );
+    }
+
+    function hasActiveEntitlement(uid, ebookId) {
+      return exists(/databases/$(database)/documents/entitlements/$(uid + '_' + ebookId))
+        && get(/databases/$(database)/documents/entitlements/$(uid + '_' + ebookId)).data.status == 'active';
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['name', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'role', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && data.role in ['user', 'admin']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (data.role == 'user' || (
+          request.auth.token.email_verified == true
+          && request.auth.token.email == 'levegildoalfredo@gmail.com'
+        ))
+        && uid == request.auth.uid;
+    }
+
+    function isValidEbook(data) {
+      return data.keys().hasAll([
+          'title', 'author', 'description', 'niche', 'price', 'currency',
+          'coverUrl', 'filePath', 'fileType', 'status',
+          'salesCount', 'ratingAvg', 'ratingCount', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'author', 'description', 'niche', 'price', 'currency',
+          'coverUrl', 'filePath', 'fileType', 'status',
+          'salesCount', 'ratingAvg', 'ratingCount', 'createdAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.author is string && data.author.size() >= 2 && data.author.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 4000
+        && data.niche is string && data.niche.size() >= 2 && data.niche.size() <= 60
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && data.currency == 'MZN'
+        && data.coverUrl is string && data.coverUrl.size() <= 300000
+        && data.filePath is string && data.filePath.size() <= 500
+        && data.fileType in ['pdf', 'epub']
+        && data.status in ['draft', 'published', 'unlisted']
+        && data.salesCount is number && data.salesCount >= 0
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.ratingCount is number && data.ratingCount >= 0
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'code', 'ebookId', 'ebookTitle', 'agreedPrice', 'origin', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'ebookId', 'ebookTitle', 'agreedPrice', 'userId', 'buyerPhone',
+          'origin', 'status', 'payment', 'activationToken', 'activationExpiresAt',
+          'activationUsedAt', 'createdAt'
+        ])
+        && data.code is string && data.code.size() >= 5 && data.code.size() <= 20 && data.code.matches('^PGF-[A-Z0-9]{4,10}$')
+        && isValidId(data.ebookId)
+        && data.ebookTitle is string && data.ebookTitle.size() >= 2 && data.ebookTitle.size() <= 160
+        && data.agreedPrice is number && data.agreedPrice >= 0 && data.agreedPrice <= 1000000
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('buyerPhone' in data) || (data.buyerPhone is string && data.buyerPhone.size() <= 32))
+        && data.origin in ['marketplace', 'whatsapp_link']
+        && data.status in ['pending', 'confirmed', 'cancelled', 'refunded']
+        && (!('payment' in data) || data.payment is map)
+        && (!('activationToken' in data) || (data.activationToken is string && data.activationToken.size() <= 128))
+        && (!('activationExpiresAt' in data) || (data.activationExpiresAt is string && data.activationExpiresAt.size() <= 64))
+        && (!('activationUsedAt' in data) || (data.activationUsedAt is string && data.activationUsedAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidActivationToken(data) {
+      return data.keys().hasAll([
+          'orderId', 'ebookId', 'ebookTitle', 'buyerPhone',
+          'expiresAt', 'expiresAtTs', 'revoked', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'ebookId', 'ebookTitle', 'buyerPhone',
+          'expiresAt', 'expiresAtTs', 'revoked', 'usedAt',
+          'claimedByUid', 'confirmedPhone', 'createdAt'
+        ])
+        && isValidId(data.orderId)
+        && isValidId(data.ebookId)
+        && data.ebookTitle is string && data.ebookTitle.size() >= 2 && data.ebookTitle.size() <= 160
+        && data.buyerPhone is string && data.buyerPhone.size() >= 5 && data.buyerPhone.size() <= 32
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && data.expiresAtTs is timestamp
+        && data.revoked is bool
+        && (!('usedAt' in data) || (data.usedAt is string && data.usedAt.size() <= 64))
+        && (!('claimedByUid' in data) || (data.claimedByUid is string && data.claimedByUid.size() <= 128))
+        && (!('confirmedPhone' in data) || (data.confirmedPhone is string && data.confirmedPhone.size() <= 32))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidEntitlement(data) {
+      return data.keys().hasAll([
+          'userId', 'ebookId', 'orderId', 'status', 'grantedAt', 'guaranteeEndsAt', 'history'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'ebookId', 'orderId', 'status', 'grantedAt', 'guaranteeEndsAt', 'history'
+        ])
+        && isValidId(data.userId)
+        && isValidId(data.ebookId)
+        && isValidId(data.orderId)
+        && data.status in ['active', 'revoked']
+        && data.grantedAt is string && data.grantedAt.size() <= 64
+        && data.guaranteeEndsAt is string && data.guaranteeEndsAt.size() <= 64
+        && data.history is list && data.history.size() >= 1 && data.history.size() <= 50 && data.history[0] is map;
+    }
+
+    function isValidReadingProgress(data) {
+      return data.keys().hasAll(['userId', 'ebookId', 'position', 'percent', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'ebookId', 'position', 'percent', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidId(data.ebookId)
+        && data.position is string && data.position.size() >= 1 && data.position.size() <= 500
+        && data.percent is number && data.percent >= 0 && data.percent <= 100
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['userId', 'ebookId', 'position', 'label', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'ebookId', 'position', 'label', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.ebookId)
+        && data.position is string && data.position.size() >= 1 && data.position.size() <= 500
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 140
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'ebookId', 'rating', 'verified', 'hidden', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'ebookId', 'rating', 'comment', 'verified', 'hidden', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && isValidId(data.ebookId)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && (!('comment' in data) || (data.comment is string && data.comment.size() <= 1200))
+        && data.verified is bool
+        && data.hidden is bool
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidRefund(data) {
+      return data.keys().hasAll(['orderId', 'userId', 'ebookId', 'requestedAt', 'status'])
+        && data.keys().hasOnly([
+          'orderId', 'userId', 'ebookId', 'requestedAt', 'reason', 'status', 'refundReference', 'completedAt'
+        ])
+        && isValidId(data.orderId)
+        && isValidId(data.userId)
+        && isValidId(data.ebookId)
+        && data.requestedAt is string && data.requestedAt.size() <= 64
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 800))
+        && data.status in ['pending', 'completed', 'rejected']
+        && (!('refundReference' in data) || (data.refundReference is string && data.refundReference.size() <= 120))
+        && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64));
+    }
+
+    // -------------------------------------------------------------------------
+    // Collections
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isEmailVerified() && existing().email == request.auth.token.email);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId);
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUser(incoming(), userId)
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /ebooks/{ebookId} {
+      allow get: if isValidId(ebookId) && (resource == null || existing().status in ['published', 'unlisted'] || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isValidId(ebookId) && isAdmin() && isValidEbook(incoming());
+      allow update: if isValidId(ebookId)
+        && isValidEbook(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            isEmailVerified()
+            && hasActiveEntitlement(request.auth.uid, ebookId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ratingAvg', 'ratingCount'])
+          )
+        );
+      allow delete: if isValidId(ebookId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && (resource == null || existing().userId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(orderId)
+        && isEmailVerified()
+        && isValidOrder(incoming())
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && incoming().origin == 'marketplace'
+            && incoming().status == 'pending'
+            && exists(/databases/$(database)/documents/ebooks/$(incoming().ebookId))
+            && get(/databases/$(database)/documents/ebooks/$(incoming().ebookId)).data.status == 'published'
+            && incoming().agreedPrice == get(/databases/$(database)/documents/ebooks/$(incoming().ebookId)).data.price
+          )
+        );
+      allow update: if isValidId(orderId)
+        && isEmailVerified()
+        && isValidOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+          || (
+            existing().origin == 'whatsapp_link'
+            && existing().status == 'confirmed'
+            && (!('userId' in existing()) || existing().userId == '')
+            && !('activationUsedAt' in existing())
+            && 'activationToken' in existing()
+            && incoming().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'activationUsedAt'])
+            && getAfter(/databases/$(database)/documents/activationTokens/$(existing().activationToken)).data.claimedByUid == request.auth.uid
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /activationTokens/{token} {
+      allow get: if isValidId(token);
+      allow list: if isAdmin();
+      allow create: if isValidId(token) && isAdmin() && isValidActivationToken(incoming());
+      allow update: if isValidId(token)
+        && isEmailVerified()
+        && isValidActivationToken(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().revoked == false
+            && !('usedAt' in existing())
+            && existing().expiresAtTs > request.time
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().confirmedPhone == existing().buyerPhone
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedAt', 'claimedByUid', 'confirmedPhone'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /entitlements/{entitlementId} {
+      allow get: if isValidId(entitlementId) && (isAdmin() || (isSignedIn() && (resource == null || existing().userId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(entitlementId)
+        && isEmailVerified()
+        && isValidEntitlement(incoming())
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && entitlementId == request.auth.uid + '_' + incoming().ebookId
+            && incoming().status == 'active'
+            && exists(/databases/$(database)/documents/orders/$(incoming().orderId))
+            && 'activationToken' in get(/databases/$(database)/documents/orders/$(incoming().orderId)).data
+            && getAfter(/databases/$(database)/documents/activationTokens/$(get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.activationToken)).data.claimedByUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(entitlementId) && isAdmin() && isValidEntitlement(incoming())
+        && incoming().userId == existing().userId
+        && incoming().ebookId == existing().ebookId
+        && incoming().orderId == existing().orderId
+        && incoming().grantedAt == existing().grantedAt
+        && incoming().guaranteeEndsAt == existing().guaranteeEndsAt;
+      allow delete: if false;
+    }
+
+    match /readingProgress/{progressId} {
+      allow get: if isValidId(progressId) && (isAdmin() || (isSignedIn() && (resource == null || existing().userId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(progressId)
+        && isEmailVerified()
+        && isValidReadingProgress(incoming())
+        && incoming().userId == request.auth.uid
+        && progressId == request.auth.uid + '_' + incoming().ebookId
+        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+      allow update: if isValidId(progressId)
+        && isEmailVerified()
+        && isValidReadingProgress(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().ebookId == existing().ebookId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['position', 'percent', 'updatedAt'])
+        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+      allow delete: if isValidId(progressId) && isEmailVerified() && existing().userId == request.auth.uid;
+    }
+
+    match /bookmarks/{bookmarkId} {
+      allow get: if isValidId(bookmarkId) && (isAdmin() || (isSignedIn() && (resource == null || existing().userId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(bookmarkId)
+        && isEmailVerified()
+        && isValidBookmark(incoming())
+        && incoming().userId == request.auth.uid
+        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+      allow update: if isValidId(bookmarkId)
+        && isEmailVerified()
+        && isValidBookmark(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().ebookId == existing().ebookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'position'])
+        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+      allow delete: if isValidId(bookmarkId) && isEmailVerified() && existing().userId == request.auth.uid;
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (resource == null || existing().hidden == false || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if existing().hidden == false || isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(reviewId)
+        && isEmailVerified()
+        && isValidReview(incoming())
+        && incoming().userId == request.auth.uid
+        && reviewId == request.auth.uid + '_' + incoming().ebookId
+        && incoming().hidden == false
+        && incoming().verified == true
+        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+      allow update: if isValidId(reviewId)
+        && isEmailVerified()
+        && isValidReview(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && incoming().ebookId == existing().ebookId
+            && incoming().createdAt == existing().createdAt
+            && incoming().hidden == existing().hidden
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'userName', 'updatedAt'])
+            && hasActiveEntitlement(request.auth.uid, incoming().ebookId)
+          )
+        );
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    match /refunds/{refundId} {
+      allow get: if isValidId(refundId) && (isAdmin() || (isSignedIn() && (resource == null || existing().userId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(refundId)
+        && isEmailVerified()
+        && isValidRefund(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.userId == request.auth.uid;
+      allow update: if isValidId(refundId) && isAdmin() && isValidRefund(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().userId == existing().userId
+        && incoming().ebookId == existing().ebookId
+        && incoming().requestedAt == existing().requestedAt;
+      allow delete: if false;
+    }
+  }
+}

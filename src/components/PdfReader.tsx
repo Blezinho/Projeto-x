@@ -1,0 +1,405 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import {
+  ArrowLeft,
+  Bookmark as BookmarkIcon,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  addBookmark,
+  deleteBookmark,
+  fetchReadingProgress,
+  saveReadingProgress,
+  subscribeEbookBookmarks,
+} from '../lib/library';
+import { Bookmark } from '../types';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.min.mjs',
+  import.meta.url
+).toString();
+
+interface PdfReaderProps {
+  ebookId: string;
+  title: string;
+  watermarkLabel: string;
+  onAccessRevoked: (reason: string) => void;
+}
+
+export function PdfReader({
+  ebookId,
+  title,
+  watermarkLabel,
+  onAccessRevoked,
+}: PdfReaderProps) {
+  const { firebaseUser } = useAuth();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [zoom, setZoom] = useState<number>(1.0);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [newBookmarkLabel, setNewBookmarkLabel] = useState('');
+  const [loadingPage, setLoadingPage] = useState(true);
+  const [initialized, setInitialized] = useState(false);
+
+  // Carregar metadados e retomar posição guardada
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      if (!firebaseUser) return;
+      try {
+        const token = await firebaseUser.getIdToken();
+        const res = await fetch(
+          `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }
+        );
+        if (res.status === 401 || res.status === 403) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+          return;
+        }
+        if (!res.ok) throw new Error('Erro ao abrir PDF.');
+        const info = (await res.json()) as { totalPages: number };
+        if (!active) return;
+        setTotalPages(info.totalPages || 1);
+
+        const saved = await fetchReadingProgress(firebaseUser.uid, ebookId);
+        if (!active) return;
+        if (saved?.position) {
+          const parsed = Number(saved.position);
+          if (Number.isInteger(parsed) && parsed >= 1 && parsed <= info.totalPages) {
+            setCurrentPage(parsed);
+          }
+        }
+        setInitialized(true);
+      } catch (err) {
+        if (active) {
+          onAccessRevoked(
+            err instanceof Error ? err.message : 'Erro ao carregar PDF protegido.'
+          );
+        }
+      }
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [ebookId, firebaseUser, onAccessRevoked]);
+
+  // Subscrever marcadores
+  useEffect(() => {
+    if (!firebaseUser) return;
+    return subscribeEbookBookmarks(firebaseUser.uid, ebookId, setBookmarks);
+  }, [firebaseUser, ebookId]);
+
+  // Renderizar página actual via /api/reader/pdf-page (verificando acesso em cada página)
+  const renderPage = useCallback(
+    async (pageNum: number) => {
+      if (!firebaseUser || !initialized) return;
+      setLoadingPage(true);
+      try {
+        const token = await firebaseUser.getIdToken();
+        const res = await fetch(
+          `/api/reader/pdf-page?ebookId=${encodeURIComponent(ebookId)}&page=${pageNum}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }
+        );
+        if (res.status === 401 || res.status === 403) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+          return;
+        }
+        if (!res.ok) throw new Error('Erro ao carregar página.');
+
+        const buf = await res.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        const page = await pdf.getPage(1);
+
+        const canvas = canvasRef.current;
+        const container = containerRef.current;
+        if (!canvas || !container) return;
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        const maxWidth = Math.min(container.clientWidth - 24, 860);
+        const fitScale = Math.max(0.6, maxWidth / baseViewport.width);
+        const viewport = page.getViewport({ scale: fitScale * zoom });
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingPage(false);
+      }
+    },
+    [ebookId, firebaseUser, initialized, onAccessRevoked, zoom]
+  );
+
+  useEffect(() => {
+    void renderPage(currentPage);
+  }, [currentPage, renderPage]);
+
+  // Guardar progresso automaticamente ao mudar de página
+  useEffect(() => {
+    if (!firebaseUser || !initialized) return;
+    const pct = Math.round((currentPage / totalPages) * 100);
+    const timer = setTimeout(() => {
+      void saveReadingProgress({
+        userId: firebaseUser.uid,
+        ebookId,
+        position: String(currentPage),
+        percent: pct,
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [currentPage, totalPages, firebaseUser, ebookId, initialized]);
+
+  // Navegação por teclado + bloqueio de atalhos guardar/imprimir/copiar
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCurrentPage((p) => Math.min(totalPages, p + 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCurrentPage((p) => Math.max(1, p - 1));
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [totalPages]);
+
+  async function handleAddBookmark(e: React.FormEvent) {
+    e.preventDefault();
+    if (!firebaseUser) return;
+    await addBookmark({
+      userId: firebaseUser.uid,
+      ebookId,
+      position: String(currentPage),
+      label: newBookmarkLabel.trim() || `Página ${currentPage}`,
+    });
+    setNewBookmarkLabel('');
+  }
+
+  return (
+    <div
+      className="pagefy-protected-reader min-h-screen bg-[#EEF3F7] text-[#152635] flex flex-col select-none"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {/* Barra superior minimalista */}
+      {controlsVisible && (
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#D6E1E9] px-4 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/biblioteca"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#006C98] hover:text-[#005676] shrink-0"
+            >
+              <ArrowLeft size={16} />
+              Biblioteca
+            </Link>
+            <span className="text-[#D6E1E9]">|</span>
+            <h1 className="text-sm font-bold text-[#152635] truncate">{title}</h1>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
+              aria-label="Reduzir zoom"
+              className="p-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] cursor-pointer"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <span className="text-xs font-semibold tabular-nums w-12 text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
+              aria-label="Ampliar zoom"
+              className="p-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] cursor-pointer"
+            >
+              <ZoomIn size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBookmarksOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                bookmarksOpen
+                  ? 'bg-[#EAF7FD] border-[#25A7E0] text-[#006C98]'
+                  : 'bg-white border-[#D6E1E9] text-[#152635]'
+              }`}
+            >
+              <BookmarkIcon size={15} />
+              Marcadores ({bookmarks.length})
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Área principal de leitura */}
+      <div className="flex-1 flex relative overflow-hidden">
+        <div
+          ref={containerRef}
+          onClick={() => setControlsVisible((v) => !v)}
+          className="flex-1 overflow-y-auto py-6 px-3 flex flex-col items-center cursor-pointer"
+        >
+          <div className="relative bg-white rounded-xl shadow-md border border-[#D6E1E9] overflow-hidden">
+            <canvas ref={canvasRef} className="block max-w-full" />
+
+            {/* Marca de água discreta com identificador do comprador */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex flex-col justify-around items-center overflow-hidden opacity-[0.07]"
+            >
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  className="-rotate-24 text-sm sm:text-base font-bold text-[#152635] whitespace-nowrap select-none"
+                >
+                  {watermarkLabel} · Pagefy
+                </span>
+              ))}
+            </div>
+
+            {loadingPage && (
+              <div className="absolute inset-0 bg-white/70 flex items-center justify-center text-sm font-medium text-[#526575]">
+                A carregar página {currentPage}...
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Painel lateral de marcadores */}
+        {bookmarksOpen && (
+          <aside className="w-80 max-w-full bg-white border-l border-[#D6E1E9] p-4 flex flex-col gap-4 overflow-y-auto z-20">
+            <h2 className="text-sm font-bold text-[#152635]">
+              Marcadores de página
+            </h2>
+
+            <form onSubmit={handleAddBookmark} className="flex gap-2">
+              <input
+                type="text"
+                value={newBookmarkLabel}
+                onChange={(e) => setNewBookmarkLabel(e.target.value)}
+                placeholder={`Página ${currentPage} — Nota opcional`}
+                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-[#798B99] text-xs"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-[#006C98] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Plus size={14} />
+                Guardar
+              </button>
+            </form>
+
+            {bookmarks.length === 0 ? (
+              <p className="text-xs text-[#526575]">
+                Ainda não guardaste marcadores neste e-book.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {bookmarks.map((bm) => (
+                  <li
+                    key={bm.id}
+                    className="p-2.5 rounded-xl bg-[#F5F8FB] border border-[#D6E1E9] flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(Number(bm.position) || 1)}
+                      className="text-left min-w-0 flex-1 cursor-pointer"
+                    >
+                      <p className="text-xs font-semibold text-[#006C98] truncate">
+                        {bm.label}
+                      </p>
+                      <p className="text-[11px] text-[#526575] tabular-nums">
+                        Página {bm.position}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBookmark(bm.id)}
+                      aria-label="Remover marcador"
+                      className="p-1.5 text-[#526575] hover:text-[#B42318] cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Barra inferior de paginação e progresso */}
+      {controlsVisible && (
+        <footer className="sticky bottom-0 z-30 bg-white/95 backdrop-blur border-t border-[#D6E1E9] px-4 py-3">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] disabled:opacity-40 text-xs font-semibold cursor-pointer"
+            >
+              <ChevronLeft size={16} />
+              Anterior
+            </button>
+
+            <div className="flex-1 flex flex-col items-center gap-1.5">
+              <span className="text-xs font-semibold text-[#152635] tabular-nums">
+                Página {currentPage} / {totalPages}
+              </span>
+              <div className="w-full max-w-xs h-1.5 rounded-full bg-[#EAF7FD] overflow-hidden">
+                <div
+                  className="h-full bg-[#25A7E0] transition-all"
+                  style={{ width: `${Math.round((currentPage / totalPages) * 100)}%` }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] disabled:opacity-40 text-xs font-semibold cursor-pointer"
+            >
+              Seguinte
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </footer>
+      )}
+    </div>
+  );
+}
