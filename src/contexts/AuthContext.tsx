@@ -10,7 +10,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { ADMIN_EMAIL } from '../config';
+import { isAdminEmail } from '../config';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { seedStarterEbooksIfEmpty } from '../data/seedCatalog';
@@ -63,18 +63,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const isEmailAdmin = (user: User | null, verified: boolean) =>
-    Boolean(
-      user &&
-        user.email &&
-        user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
-        verified
-    );
+    Boolean(user && isAdminEmail(user.email) && verified);
 
   const isAdminEmailUnverified = Boolean(
-    firebaseUser &&
-      firebaseUser.email &&
-      firebaseUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
-      !isEmailVerified
+    firebaseUser && isAdminEmail(firebaseUser.email) && !isEmailVerified
   );
 
   async function syncUserProfile(user: User, fallbackName?: string, fallbackPhone?: string) {
@@ -105,17 +97,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const created: UserProfile = { uid: user.uid, ...newProfile };
       setProfile(created);
       if (created.role === 'admin' && verified) {
-        void seedStarterEbooksIfEmpty().catch(() => undefined);
+        void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
       }
       return created;
     }
 
     const data = snap.data() as Omit<UserProfile, 'uid'>;
-    const loaded: UserProfile = { uid: user.uid, ...data };
+    let loaded: UserProfile = { uid: user.uid, ...data };
+
+    if (expectedRole === 'admin' && data.role !== 'admin') {
+      try {
+        await setDoc(userRef, { ...data, role: 'admin' }, { merge: true });
+        loaded = { ...loaded, role: 'admin' };
+      } catch {
+        // Mantém sessão admin via email verificado
+      }
+    }
+
     setProfile(loaded);
 
     if ((loaded.role === 'admin' || isEmailAdmin(user, verified)) && verified) {
-      void seedStarterEbooksIfEmpty().catch(() => undefined);
+      void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
     }
     return loaded;
   }
@@ -209,10 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return verified;
   }
 
-  const isAdmin = Boolean(
-    isEmailAdmin(firebaseUser, isEmailVerified) ||
-      (profile?.role === 'admin' && isEmailVerified)
-  );
+  const isAdmin = Boolean(isEmailAdmin(firebaseUser, isEmailVerified));
 
   return (
     <AuthContext.Provider

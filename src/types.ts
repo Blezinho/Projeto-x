@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'admin';
+export type UserRole = 'user' | 'seller' | 'admin';
 
 export interface UserProfile {
   uid: string;
@@ -14,6 +14,7 @@ export type EbookStatus = 'draft' | 'published' | 'unlisted';
 
 export interface Ebook {
   id: string;
+  sellerId?: string;
   title: string;
   author: string;
   description: string;

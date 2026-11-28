@@ -8,7 +8,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "phone": { "type": "string", "maxLength": 32 },
-        "role": { "type": "string", "enum": ["user", "admin"] },
+        "role": { "type": "string", "enum": ["user", "seller", "admin"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "role", "createdAt"]
@@ -18,6 +18,7 @@
       "description": "E-book disponível no catálogo da Pagefy.",
       "type": "object",
       "properties": {
+        "sellerId": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "minLength": 2, "maxLength": 160 },
         "author": { "type": "string", "minLength": 2, "maxLength": 120 },
         "description": { "type": "string", "minLength": 10, "maxLength": 4000 },

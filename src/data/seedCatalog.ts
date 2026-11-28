@@ -62,7 +62,10 @@ export const STARTER_EBOOKS: Ebook[] = [
 
 const SEEDED_STORAGE_KEY = 'pagefy_initial_seeded_v1';
 
-export async function seedStarterEbooksIfEmpty(force = false): Promise<boolean> {
+export async function seedStarterEbooksIfEmpty(
+  force = false,
+  sellerId?: string
+): Promise<boolean> {
   if (!force && typeof window !== 'undefined' && window.localStorage.getItem(SEEDED_STORAGE_KEY)) {
     return false;
   }
@@ -78,7 +81,10 @@ export async function seedStarterEbooksIfEmpty(force = false): Promise<boolean> 
     }
     for (const book of STARTER_EBOOKS) {
       const { id, ...payload } = book;
-      await setDoc(doc(db, 'ebooks', id), payload);
+      await setDoc(doc(db, 'ebooks', id), {
+        ...payload,
+        ...(sellerId ? { sellerId } : {}),
+      });
     }
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(SEEDED_STORAGE_KEY, '1');

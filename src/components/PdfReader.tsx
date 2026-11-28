@@ -178,11 +178,20 @@ export function PdfReader({
     return () => clearTimeout(timer);
   }, [currentPage, totalPages, firebaseUser, ebookId, initialized]);
 
-  // Navegação por teclado + bloqueio de atalhos guardar/imprimir/copiar
+  // Navegação por teclado + bloqueio de atalhos guardar/imprimir/copiar/inspeccionar
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c'].includes(e.key.toLowerCase())) {
+      const key = e.key.toLowerCase();
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+      const isBlockedShortcut =
+        e.key === 'F12' ||
+        e.key === 'PrintScreen' ||
+        (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
+        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key));
+
+      if (isBlockedShortcut) {
         e.preventDefault();
+        e.stopPropagation();
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -193,8 +202,8 @@ export function PdfReader({
         setCurrentPage((p) => Math.max(1, p - 1));
       }
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [totalPages]);
 
   async function handleAddBookmark(e: React.FormEvent) {
@@ -213,6 +222,9 @@ export function PdfReader({
     <div
       className="pagefy-protected-reader min-h-screen bg-[#EEF3F7] text-[#152635] flex flex-col select-none"
       onContextMenu={(e) => e.preventDefault()}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       {/* Barra superior minimalista */}
       {controlsVisible && (
@@ -276,15 +288,15 @@ export function PdfReader({
           <div className="relative bg-white rounded-xl shadow-md border border-[#D6E1E9] overflow-hidden">
             <canvas ref={canvasRef} className="block max-w-full" />
 
-            {/* Marca de água discreta com identificador do comprador */}
+            {/* Marca de água repetida e discreta com o email do cliente */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col justify-around items-center overflow-hidden opacity-[0.07]"
+              className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-16 gap-x-8 p-6 place-items-center overflow-hidden opacity-[0.08]"
             >
-              {[0, 1, 2].map((i) => (
+              {Array.from({ length: 9 }).map((_, i) => (
                 <span
                   key={i}
-                  className="-rotate-24 text-sm sm:text-base font-bold text-[#152635] whitespace-nowrap select-none"
+                  className="-rotate-24 text-xs sm:text-sm font-bold text-[#152635] whitespace-nowrap select-none"
                 >
                   {watermarkLabel} · Pagefy
                 </span>
@@ -398,6 +410,9 @@ export function PdfReader({
               <ChevronRight size={16} />
             </button>
           </div>
+          <p className="mt-2 text-center text-[11px] text-[#526575]">
+            Conteúdo protegido, com marca de água do teu email. A partilha é proibida.
+          </p>
         </footer>
       )}
     </div>

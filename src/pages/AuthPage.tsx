@@ -24,6 +24,15 @@ export function AuthPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const nextUrl = searchParams.get('next') || '/';
+  const requestedMode = searchParams.get('modo');
+
+  useEffect(() => {
+    if (requestedMode === 'criar') {
+      setMode('signup');
+    } else if (requestedMode === 'entrar') {
+      setMode('login');
+    }
+  }, [requestedMode]);
 
   useEffect(() => {
     if (firebaseUser && isEmailVerified) {

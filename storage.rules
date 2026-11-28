@@ -5,7 +5,7 @@ service firebase.storage {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'levegildoalfredo@gmail.com';
+        && request.auth.token.email.trim().lower() == 'pagefy01@gmail.com';
     }
 
     // Capas dos e-books (leitura pública, escrita apenas administrador)

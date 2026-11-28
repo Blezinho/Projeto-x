@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Lock, ShieldAlert } from 'lucide-react';
+import { EyeOff, Lock, ShieldAlert } from 'lucide-react';
 import { EpubReader } from '../components/EpubReader';
 import { PdfReader } from '../components/PdfReader';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
@@ -11,6 +11,7 @@ export function ReaderPage() {
   const { firebaseUser, isEmailVerified, loading: authLoading } = useAuth();
 
   const [verifying, setVerifying] = useState(true);
+  const [isObscured, setIsObscured] = useState(false);
   const [authorizedData, setAuthorizedData] = useState<{
     fileType: 'pdf' | 'epub';
     title: string;
@@ -62,18 +63,44 @@ export function ReaderPage() {
     }
   }, [authLoading, verifyAccess]);
 
-  // Revalidar direito ao regressar ao separador
+  // Ocultar conteúdo quando o separador perde o foco ou fica oculto e revalidar ao regressar
   useEffect(() => {
-    function handleReturn() {
-      if (document.visibilityState === 'visible') {
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') {
+        setIsObscured(true);
+      } else {
+        setIsObscured(false);
         void verifyAccess();
       }
     }
-    document.addEventListener('visibilitychange', handleReturn);
-    window.addEventListener('focus', handleReturn);
+
+    function handleBlur() {
+      setIsObscured(true);
+    }
+
+    function handleFocus() {
+      if (document.visibilityState === 'visible') {
+        setIsObscured(false);
+        void verifyAccess();
+      }
+    }
+
+    function handleKeyUp(e: KeyboardEvent) {
+      if (e.key === 'PrintScreen') {
+        setIsObscured(true);
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('keyup', handleKeyUp);
+
     return () => {
-      document.removeEventListener('visibilitychange', handleReturn);
-      window.removeEventListener('focus', handleReturn);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('keyup', handleKeyUp);
     };
   }, [verifyAccess]);
 
@@ -154,29 +181,66 @@ export function ReaderPage() {
     );
   }
 
-  if (authorizedData.fileType === 'epub') {
-    return (
-      <EpubReader
-        ebookId={ebookId}
-        title={authorizedData.title}
-        watermarkLabel={authorizedData.watermarkLabel}
-        onAccessRevoked={(reason) => {
-          setAuthorizedData(null);
-          setDeniedMessage(reason);
-        }}
-      />
-    );
-  }
-
   return (
-    <PdfReader
-      ebookId={ebookId}
-      title={authorizedData.title}
-      watermarkLabel={authorizedData.watermarkLabel}
-      onAccessRevoked={(reason) => {
-        setAuthorizedData(null);
-        setDeniedMessage(reason);
-      }}
-    />
+    <>
+      <div className="pagefy-print-block hidden min-h-screen items-center justify-center p-8 text-center bg-white text-[#152635]">
+        <div className="max-w-md space-y-2">
+          <p className="text-lg font-bold">Conteúdo protegido</p>
+          <p className="text-sm text-[#526575]">
+            A impressão de e-books da Pagefy não é permitida. Conteúdo protegido, com marca de água do teu email. A partilha é proibida.
+          </p>
+        </div>
+      </div>
+
+      <div className="relative">
+        <div className={isObscured ? 'opacity-0 invisible pointer-events-none select-none' : ''}>
+          {authorizedData.fileType === 'epub' ? (
+            <EpubReader
+              ebookId={ebookId}
+              title={authorizedData.title}
+              watermarkLabel={authorizedData.watermarkLabel}
+              onAccessRevoked={(reason) => {
+                setAuthorizedData(null);
+                setDeniedMessage(reason);
+              }}
+            />
+          ) : (
+            <PdfReader
+              ebookId={ebookId}
+              title={authorizedData.title}
+              watermarkLabel={authorizedData.watermarkLabel}
+              onAccessRevoked={(reason) => {
+                setAuthorizedData(null);
+                setDeniedMessage(reason);
+              }}
+            />
+          )}
+        </div>
+
+        {isObscured && (
+          <div className="fixed inset-0 z-50 bg-[#152635] text-white flex items-center justify-center p-6 text-center">
+            <div className="max-w-md space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mx-auto">
+                <EyeOff size={26} color="#25A7E0" />
+              </div>
+              <h2 className="text-xl font-bold">Leitura em pausa</h2>
+              <p className="text-sm text-[#D6E1E9] leading-relaxed">
+                O conteúdo foi ocultado porque o separador ou janela perdeu o foco. Volta ao separador para continuar a ler.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsObscured(false);
+                  void verifyAccess();
+                }}
+                className="px-5 py-2.5 rounded-lg bg-[#25A7E0] hover:bg-[#006C98] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Retomar leitura
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

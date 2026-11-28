@@ -36,13 +36,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isEmailVerified()
-        && (
-          request.auth.token.email == 'levegildoalfredo@gmail.com'
-          || (
-            exists(/databases/$(database)/documents/users/$(request.auth.uid))
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-          )
-        );
+        && request.auth.token.email.trim().lower() == 'pagefy01@gmail.com';
     }
 
     function hasActiveEntitlement(uid, ebookId) {
@@ -59,11 +53,11 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
-        && data.role in ['user', 'admin']
+        && data.role in ['user', 'seller', 'admin']
         && data.createdAt is string && data.createdAt.size() <= 64
         && (data.role == 'user' || (
           request.auth.token.email_verified == true
-          && request.auth.token.email == 'levegildoalfredo@gmail.com'
+          && request.auth.token.email.trim().lower() == 'pagefy01@gmail.com'
         ))
         && uid == request.auth.uid;
     }
@@ -75,10 +69,11 @@ service cloud.firestore {
           'salesCount', 'ratingAvg', 'ratingCount', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'title', 'author', 'description', 'niche', 'price', 'currency',
+          'sellerId', 'title', 'author', 'description', 'niche', 'price', 'currency',
           'coverUrl', 'filePath', 'fileType', 'status',
           'salesCount', 'ratingAvg', 'ratingCount', 'createdAt'
         ])
+        && (!('sellerId' in data) || (data.sellerId is string && data.sellerId.size() <= 128))
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
         && data.author is string && data.author.size() >= 2 && data.author.size() <= 120
         && data.description is string && data.description.size() >= 10 && data.description.size() <= 4000

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, ShieldCheck, Smartphone, BookOpen } from 'lucide-react';
 import { EbookCover } from '../components/EbookCover';
+import { LandingPage } from '../components/LandingPage';
 import { StarRating } from '../components/StarRating';
 import { useAuth } from '../contexts/AuthContext';
 import { usePublishedEbooks } from '../hooks/useEbooks';
@@ -10,8 +11,8 @@ import { formatMZN } from '../types';
 type SortTab = 'niche' | 'bestsellers' | 'recent' | 'top_rated';
 
 export function MarketplacePage() {
+  const { firebaseUser, profile, loading: authLoading } = useAuth();
   const { ebooks, loading } = usePublishedEbooks();
-  const { firebaseUser, profile } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<SortTab>('niche');
   const [selectedNiche, setSelectedNiche] = useState<string>('Todos');
@@ -61,9 +62,24 @@ export function MarketplacePage() {
     { id: 'top_rated', label: 'Mais bem classificados' },
   ];
 
+  if (authLoading) {
+    return (
+      <div className="bg-[#F5F8FB] min-h-[calc(100vh-4rem)] flex items-center justify-center p-6">
+        <div className="w-full max-w-5xl space-y-6 animate-pulse">
+          <div className="h-64 bg-white rounded-2xl border border-[#D6E1E9]" />
+          <div className="h-24 bg-white rounded-2xl border border-[#D6E1E9]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser) {
+    return <LandingPage />;
+  }
+
   return (
     <div className="bg-[#F5F8FB] min-h-[calc(100vh-4rem)]">
-      {/* Secção Hero editorial */}
+      {/* Secção Hero do catálogo autenticado */}
       <section className="bg-white border-b border-[#D6E1E9]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
           <div className="max-w-3xl">
@@ -71,9 +87,7 @@ export function MarketplacePage() {
               E-books práticos para ler em qualquer dispositivo em Moçambique
             </h1>
             <p className="mt-3 text-base text-[#526575] leading-relaxed max-w-2xl">
-              {firebaseUser
-                ? `Bem-vindo, ${profile?.name || 'leitor'}. Escolhe um título, solicita acesso pelo WhatsApp com pagamento em M-Pesa ou e-Mola e retoma a tua leitura onde paraste.`
-                : 'Adquire o direito de leitura associado à tua conta, paga por M-Pesa ou e-Mola via WhatsApp e lê em PDF ou EPUB com garantia de 7 dias.'}
+              {`Bem-vindo, ${profile?.name || 'leitor'}. Escolhe um título, solicita acesso pelo WhatsApp com pagamento em M-Pesa ou e-Mola e retoma a tua leitura onde paraste.`}
             </p>
 
             {/* Destaques informativos sem caixas pesadas */}

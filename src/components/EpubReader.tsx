@@ -189,8 +189,43 @@ export function EpubReader({
         });
 
         rendition.on('keydown', (e: KeyboardEvent) => {
+          const key = e.key.toLowerCase();
+          const ctrlOrMeta = e.ctrlKey || e.metaKey;
+          if (
+            e.key === 'F12' ||
+            e.key === 'PrintScreen' ||
+            (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
+            (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key))
+          ) {
+            e.preventDefault();
+            return;
+          }
           if (e.key === 'ArrowRight') void rendition?.next();
           if (e.key === 'ArrowLeft') void rendition?.prev();
+        });
+
+        rendition.hooks.content.register((contents: { document?: Document }) => {
+          const doc = contents?.document;
+          if (!doc) return;
+          const stop = (ev: Event) => ev.preventDefault();
+          doc.addEventListener('contextmenu', stop);
+          doc.addEventListener('copy', stop);
+          doc.addEventListener('cut', stop);
+          doc.addEventListener('selectstart', stop);
+          doc.addEventListener('dragstart', stop);
+          doc.addEventListener('keydown', (ev: KeyboardEvent) => {
+            const key = ev.key.toLowerCase();
+            const ctrlOrMeta = ev.ctrlKey || ev.metaKey;
+            if (
+              ev.key === 'F12' ||
+              ev.key === 'PrintScreen' ||
+              (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
+              (ctrlOrMeta && ev.shiftKey && ['i', 'j', 'c'].includes(key))
+            ) {
+              ev.preventDefault();
+              ev.stopPropagation();
+            }
+          });
         });
 
         if (active) setLoading(false);
@@ -255,11 +290,20 @@ export function EpubReader({
     return subscribeEbookBookmarks(firebaseUser.uid, ebookId, setBookmarks);
   }, [firebaseUser, ebookId]);
 
-  // Atalhos de teclado e bloqueio guardar/imprimir/copiar
+  // Atalhos de teclado e bloqueio guardar/imprimir/copiar/inspeccionar
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c'].includes(e.key.toLowerCase())) {
+      const key = e.key.toLowerCase();
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+      const isBlockedShortcut =
+        e.key === 'F12' ||
+        e.key === 'PrintScreen' ||
+        (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
+        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key));
+
+      if (isBlockedShortcut) {
         e.preventDefault();
+        e.stopPropagation();
         return;
       }
       if (e.key === 'ArrowRight') {
@@ -268,8 +312,8 @@ export function EpubReader({
         void renditionRef.current?.prev();
       }
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, []);
 
   async function handleAddBookmark(e: React.FormEvent) {
@@ -291,6 +335,9 @@ export function EpubReader({
       style={{ backgroundColor: palette.bg, color: palette.text }}
       className="pagefy-protected-reader h-screen flex flex-col select-none overflow-hidden"
       onContextMenu={(e) => e.preventDefault()}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       {/* Barra superior */}
       {controlsVisible && (
@@ -347,15 +394,15 @@ export function EpubReader({
         <div className="flex-1 relative overflow-hidden">
           <div ref={viewerRef} className="w-full h-full overflow-y-auto" />
 
-          {/* Marca de água discreta */}
+          {/* Marca de água repetida e discreta com o email do cliente */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex flex-col justify-around items-center overflow-hidden opacity-[0.06]"
+            className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-20 gap-x-8 p-8 place-items-center overflow-hidden opacity-[0.07]"
           >
-            {[0, 1, 2].map((i) => (
+            {Array.from({ length: 9 }).map((_, i) => (
               <span
                 key={i}
-                className="-rotate-24 text-sm sm:text-base font-bold whitespace-nowrap select-none"
+                className="-rotate-24 text-xs sm:text-sm font-bold whitespace-nowrap select-none"
               >
                 {watermarkLabel} · Pagefy
               </span>
@@ -607,6 +654,9 @@ export function EpubReader({
               <ChevronRight size={16} />
             </button>
           </div>
+          <p className="mt-2 text-center text-[11px] opacity-75">
+            Conteúdo protegido, com marca de água do teu email. A partilha é proibida.
+          </p>
         </footer>
       )}
     </div>

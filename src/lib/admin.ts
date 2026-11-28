@@ -3,11 +3,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   onSnapshot,
+  query,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
@@ -25,6 +28,7 @@ import {
   normalizePhoneMZ,
   Order,
   PaymentMethod,
+  Review,
   UserProfile,
 } from '../types';
 
@@ -708,5 +712,68 @@ export async function claimActivationToken(params: {
       OperationType.WRITE,
       `activationTokens/${params.tokenDoc.id}`
     );
+  }
+}
+
+export function subscribeAllReviews(onData: (reviews: Review[]) => void): () => void {
+  return onSnapshot(
+    collection(db, 'reviews'),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Review, 'id'>) }))
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+      onData(list);
+    },
+    (error) => handleFirestoreError(error, OperationType.LIST, 'reviews')
+  );
+}
+
+async function recomputeEbookRating(ebookId: string): Promise<void> {
+  const ebookRef = doc(db, 'ebooks', ebookId);
+  const ebookSnap = await getDoc(ebookRef);
+  if (!ebookSnap.exists()) return;
+
+  const visibleSnap = await getDocs(
+    query(
+      collection(db, 'reviews'),
+      where('ebookId', '==', ebookId),
+      where('hidden', '==', false)
+    )
+  );
+  const list = visibleSnap.docs.map((d) => d.data() as Omit<Review, 'id'>);
+  const ratingCount = list.length;
+  const ratingAvg =
+    ratingCount > 0
+      ? Number(
+          (list.reduce((acc, r) => acc + r.rating, 0) / ratingCount).toFixed(2)
+        )
+      : 0;
+  await updateDoc(ebookRef, { ratingAvg, ratingCount });
+}
+
+export async function setReviewHiddenByAdmin(
+  review: Review,
+  hidden: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'reviews', review.id), {
+      hidden,
+      updatedAt: new Date().toISOString(),
+    });
+    await recomputeEbookRating(review.ebookId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `reviews/${review.id}`);
+  }
+}
+
+export async function deleteReviewByAdmin(review: Review): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'reviews', review.id));
+    await recomputeEbookRating(review.ebookId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `reviews/${review.id}`);
   }
 }
