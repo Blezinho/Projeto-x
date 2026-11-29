@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { getEpubAssetForReader, HttpError } from '../../../server/readerService.js';
+import { getEpubAssetForReader, HttpError } from '../../_readerService.js';
 
 interface VercelReq extends IncomingMessage {
-  query: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 interface VercelRes extends ServerResponse {
@@ -13,14 +13,18 @@ interface VercelRes extends ServerResponse {
 
 export default async function handler(req: VercelReq, res: VercelRes) {
   try {
-    const slugParam = req.query.slug;
-    const segments = Array.isArray(slugParam)
+    const slugParam = req.query?.slug;
+    let segments = Array.isArray(slugParam)
       ? slugParam
       : typeof slugParam === 'string'
-        ? slugParam.split('/')
+        ? slugParam.split('/').filter(Boolean)
         : [];
-    const ebookId = segments[0] || '';
-    const assetPath = segments.slice(1).join('/');
+    if (segments.length === 0 && req.url) {
+      const cleanPath = req.url.split('?')[0].replace(/^\/api\/reader\/epub-root\/?/, '');
+      segments = cleanPath.split('/').filter(Boolean);
+    }
+    const ebookId = decodeURIComponent(segments[0] || '');
+    const assetPath = segments.slice(1).map((s) => decodeURIComponent(s)).join('/');
 
     const { data, contentType } = await getEpubAssetForReader(
       req.headers.authorization,

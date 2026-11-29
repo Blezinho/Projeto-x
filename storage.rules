@@ -14,9 +14,9 @@ service firebase.storage {
       allow write: if isAdmin() && request.resource.size < 5 * 1024 * 1024;
     }
 
-    // Ficheiros originais PDF e EPUB (totalmente privados, sem URL público)
+    // Ficheiros originais PDF e EPUB (totalmente privados, sem URL público para clientes)
     match /ebooks_files/{ebookId}/{fileName} {
-      allow read: if false;
+      allow read: if isAdmin();
       allow write: if isAdmin() && request.resource.size < 100 * 1024 * 1024;
     }
 

@@ -56,8 +56,12 @@ export function LibraryPage() {
 
       const entries = await Promise.all(
         missingIds.map(async (id) => {
-          const found = await fetchEbookById(id);
-          return [id, found] as const;
+          try {
+            const found = await fetchEbookById(id);
+            return [id, found] as const;
+          } catch {
+            return [id, null] as const;
+          }
         })
       );
 
@@ -78,18 +82,16 @@ export function LibraryPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2].map((n) => (
-            <div
-              key={n}
-              className="bg-white rounded-2xl border border-[#D6E1E9] p-5 animate-pulse space-y-4"
-            >
-              <div className="aspect-[2/3] bg-[#EAF7FD] rounded-xl" />
-              <div className="h-5 bg-[#D6E1E9] rounded w-3/4" />
-            </div>
-          ))}
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">
+        {[1, 2, 3, 4].map((n) => (
+          <div
+            key={n}
+            className="bg-white dark:bg-[#16222E] rounded-2xl border border-[#D6E1E9] dark:border-[#243444] p-3 animate-pulse space-y-3"
+          >
+            <div className="aspect-[2/3] bg-[#EAF7FD] dark:bg-[#1C2C3B] rounded-xl" />
+            <div className="h-4 bg-[#D6E1E9] dark:bg-[#243444] rounded w-3/4" />
+          </div>
+        ))}
       </div>
     );
   }
@@ -118,7 +120,7 @@ export function LibraryPage() {
 
   if (!isEmailVerified) {
     return (
-      <div className="min-h-[calc(100vh-4rem)] bg-[#F5F8FB] flex items-center justify-center px-4 py-10">
+      <div className="min-h-[60vh] flex items-center justify-center px-4 py-10">
         <VerifyEmailScreen />
       </div>
     );
@@ -137,113 +139,112 @@ export function LibraryPage() {
   }, []);
 
   return (
-    <div className="bg-[#F5F8FB] min-h-[calc(100vh-4rem)] py-8 sm:py-10">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-[26px] sm:text-[32px] font-bold text-[#152635]">
-              Minha biblioteca
-            </h1>
-            <p className="text-sm text-[#526575] mt-1">
-              Os teus e-books com acesso activo, sincronizados entre telemóvel, tablet e computador.
-            </p>
-          </div>
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">
+            Minha biblioteca
+          </h1>
+          <p className="text-sm text-[#526575] dark:text-[#94A3B8] mt-1">
+            Os teus e-books com acesso activo, sincronizados entre telemóvel, tablet e computador.
+          </p>
+        </div>
+        <Link
+          to="/"
+          className="inline-flex items-center justify-center px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] whitespace-nowrap shrink-0 self-start sm:self-auto"
+        >
+          Explorar catálogo
+        </Link>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-10 text-center">
+          <h2 className="text-lg font-bold text-[#152635] dark:text-[#F1F5F9]">
+            A tua biblioteca ainda está vazia
+          </h2>
+          <p className="mt-1.5 text-sm text-[#526575] dark:text-[#94A3B8] max-w-md mx-auto">
+            Assim que o pagamento do teu pedido for confirmado (ou activares um link de compra WhatsApp), o e-book aparece aqui automaticamente.
+          </p>
           <Link
             to="/"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] text-sm font-semibold text-[#152635] whitespace-nowrap shrink-0"
+            className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
           >
-            Explorar marketplace
+            Ver e-books disponíveis
           </Link>
         </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {items.map(({ entitlement, ebook, progress }) => {
+            const pct = progress?.percent ?? 0;
+            return (
+              <div
+                key={entitlement.id}
+                className="group bg-white dark:bg-[#16222E] rounded-2xl border border-[#D6E1E9]/90 dark:border-[#243444] shadow-xs overflow-hidden flex flex-col"
+              >
+                <EbookCover src={ebook.coverUrl} title={ebook.title} />
 
-        {items.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-[#D6E1E9] p-10 text-center">
-            <h2 className="text-lg font-bold text-[#152635]">
-              A tua biblioteca ainda está vazia
-            </h2>
-            <p className="mt-1.5 text-sm text-[#526575] max-w-md mx-auto">
-              Assim que o pagamento do teu pedido for confirmado (ou activares um link de compra WhatsApp), o e-book aparece aqui automaticamente.
-            </p>
-            <Link
-              to="/"
-              className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
-            >
-              Ver e-books disponíveis
-            </Link>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {items.map(({ entitlement, ebook, progress }) => {
-              const pct = progress?.percent ?? 0;
-              return (
-                <div
-                  key={entitlement.id}
-                  className="bg-white rounded-2xl border border-[#D6E1E9] shadow-xs overflow-hidden flex flex-col"
-                >
-                  <EbookCover src={ebook.coverUrl} title={ebook.title} />
-
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-[#526575]">
-                          {ebook.niche} · <span className="uppercase">{ebook.fileType}</span>
-                        </span>
-                        <span className="font-semibold text-[#217346]">
-                          Acesso activo
-                        </span>
-                      </div>
-
-                      <h2 className="mt-1.5 text-base font-bold text-[#152635] leading-snug line-clamp-2">
-                        {ebook.title}
-                      </h2>
-                      <p className="mt-1 text-sm text-[#526575]">{ebook.author}</p>
-
-                      {/* Barra de progresso */}
-                      <div className="mt-4 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-[#526575]">Progresso de leitura</span>
-                          <span className="font-semibold text-[#152635] tabular-nums">
-                            {pct}% lido
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-[#EAF7FD] border border-[#D6E1E9] overflow-hidden">
-                          <div
-                            className="h-full bg-[#25A7E0] transition-all duration-300"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <p className="mt-3 text-xs text-[#526575] inline-flex items-center gap-1">
-                        <ShieldCheck size={13} color="#217346" />
-                        Garantia até {formatDateMZ(entitlement.guaranteeEndsAt)}
-                      </p>
+                <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="text-[#526575] dark:text-[#94A3B8] truncate">
+                        {ebook.niche} · <span className="uppercase">{ebook.fileType}</span>
+                      </span>
+                      <span className="font-semibold text-[#217346] dark:text-[#4ADE80] shrink-0">
+                        Activo
+                      </span>
                     </div>
 
-                    <div className="pt-3 border-t border-[#D6E1E9] flex items-center gap-2">
-                      <Link
-                        to={`/ler/${ebook.id}`}
-                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold transition-colors whitespace-nowrap"
-                      >
-                        <BookOpen size={16} />
-                        {pct > 0 ? 'Continuar a ler' : 'Começar a ler'}
-                      </Link>
-                      <Link
-                        to={`/ebook/${ebook.id}#avaliar`}
-                        title="Avaliar e-book"
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-lg border border-[#D6E1E9] text-[#152635] hover:bg-[#F5F8FB] text-sm font-semibold whitespace-nowrap"
-                      >
-                        <Star size={15} color="#152635" fill="#F29A0A" />
-                        Avaliar
-                      </Link>
+                    <h2 className="mt-1 text-[13px] sm:text-sm font-bold text-[#152635] dark:text-[#F1F5F9] leading-snug line-clamp-2">
+                      {ebook.title}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#526575] dark:text-[#94A3B8] truncate">
+                      {ebook.author}
+                    </p>
+
+                    <div className="mt-2.5 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#526575] dark:text-[#94A3B8]">Progresso</span>
+                        <span className="font-semibold text-[#152635] dark:text-[#F1F5F9] tabular-nums">
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#EAF7FD] dark:bg-[#0D1720] border border-[#D6E1E9] dark:border-[#243444] overflow-hidden">
+                        <div
+                          className="h-full bg-[#25A7E0] transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
+
+                    <p className="mt-2 text-[11px] text-[#526575] dark:text-[#94A3B8] inline-flex items-center gap-1">
+                      <ShieldCheck size={12} className="text-[#217346] dark:text-[#4ADE80] shrink-0" />
+                      <span className="truncate">Garantia {formatDateMZ(entitlement.guaranteeEndsAt)}</span>
+                    </p>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#D6E1E9]/70 dark:border-[#243444] flex items-center gap-1.5">
+                    <Link
+                      to={`/ler/${ebook.id}`}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <BookOpen size={14} />
+                      {pct > 0 ? 'Continuar' : 'Ler agora'}
+                    </Link>
+                    <Link
+                      to={`/ebook/${ebook.id}#avaliar`}
+                      title="Avaliar e-book"
+                      aria-label={`Avaliar ${ebook.title}`}
+                      className="inline-flex items-center justify-center p-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] text-[#152635] dark:text-[#F1F5F9] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B]"
+                    >
+                      <Star size={14} fill="#F29A0A" color="#F29A0A" />
+                    </Link>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

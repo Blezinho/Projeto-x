@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { authorizeReaderRequest, HttpError } from '../../server/readerService.js';
+import { authorizeReaderRequest, HttpError } from '../_readerService.js';
 
 interface VercelReq extends IncomingMessage {
-  query: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 interface VercelRes extends ServerResponse {
@@ -10,9 +10,21 @@ interface VercelRes extends ServerResponse {
   json: (body: unknown) => void;
 }
 
+function getQueryParam(req: VercelReq, key: string): string {
+  const direct = req.query?.[key];
+  if (Array.isArray(direct)) return String(direct[0] || '');
+  if (typeof direct === 'string') return direct;
+  try {
+    const parsed = new URL(req.url || '/', 'http://localhost');
+    return parsed.searchParams.get(key) || '';
+  } catch {
+    return '';
+  }
+}
+
 export default async function handler(req: VercelReq, res: VercelRes) {
   try {
-    const ebookId = String(req.query.ebookId || '');
+    const ebookId = getQueryParam(req, 'ebookId');
     const ctx = await authorizeReaderRequest(req.headers.authorization, ebookId);
     res.setHeader('Cache-Control', 'no-store, private');
     res.status(200).json({

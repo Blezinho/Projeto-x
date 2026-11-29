@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { getPdfSinglePageBuffer, HttpError } from '../../server/readerService.js';
+import { getPdfSinglePageBuffer, HttpError } from '../_readerService.js';
 
 interface VercelReq extends IncomingMessage {
-  query: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 interface VercelRes extends ServerResponse {
@@ -11,10 +11,22 @@ interface VercelRes extends ServerResponse {
   send: (body: Buffer) => void;
 }
 
+function getQueryParam(req: VercelReq, key: string): string {
+  const direct = req.query?.[key];
+  if (Array.isArray(direct)) return String(direct[0] || '');
+  if (typeof direct === 'string') return direct;
+  try {
+    const parsed = new URL(req.url || '/', 'http://localhost');
+    return parsed.searchParams.get(key) || '';
+  } catch {
+    return '';
+  }
+}
+
 export default async function handler(req: VercelReq, res: VercelRes) {
   try {
-    const ebookId = String(req.query.ebookId || '');
-    const page = Number(req.query.page || '1');
+    const ebookId = getQueryParam(req, 'ebookId');
+    const page = Number(getQueryParam(req, 'page') || '1');
     const pageBuf = await getPdfSinglePageBuffer(
       req.headers.authorization,
       ebookId,

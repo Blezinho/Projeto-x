@@ -70,6 +70,7 @@ export function EpubReader({
   const renditionRef = useRef<Rendition | null>(null);
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [securityInfoOpen, setSecurityInfoOpen] = useState(false);
   const [drawer, setDrawer] = useState<'none' | 'toc' | 'bookmarks' | 'prefs'>('none');
   const [toc, setToc] = useState<NavItem[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -195,7 +196,7 @@ export function EpubReader({
             e.key === 'F12' ||
             e.key === 'PrintScreen' ||
             (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
-            (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key))
+            (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c', 's'].includes(key))
           ) {
             e.preventDefault();
             return;
@@ -220,7 +221,7 @@ export function EpubReader({
               ev.key === 'F12' ||
               ev.key === 'PrintScreen' ||
               (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
-              (ctrlOrMeta && ev.shiftKey && ['i', 'j', 'c'].includes(key))
+              (ctrlOrMeta && ev.shiftKey && ['i', 'j', 'c', 's'].includes(key))
             ) {
               ev.preventDefault();
               ev.stopPropagation();
@@ -299,7 +300,7 @@ export function EpubReader({
         e.key === 'F12' ||
         e.key === 'PrintScreen' ||
         (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
-        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key));
+        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c', 's'].includes(key));
 
       if (isBlockedShortcut) {
         e.preventDefault();
@@ -360,6 +361,13 @@ export function EpubReader({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => setSecurityInfoOpen((v) => !v)}
+              className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-lg border border-[#B8DEC6] bg-[#EBF7F0] text-[#217346] text-xs font-semibold cursor-pointer"
+            >
+              Privacidade e Segurança
+            </button>
+            <button
+              type="button"
               onClick={() => setDrawer((d) => (d === 'toc' ? 'none' : 'toc'))}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer"
               style={{ borderColor: palette.border }}
@@ -389,15 +397,32 @@ export function EpubReader({
         </header>
       )}
 
+      {securityInfoOpen && (
+        <div className="bg-[#EAF7FD] border-b border-[#25A7E0]/40 px-4 py-3 text-xs text-[#152635] shrink-0">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Modo de leitura protegida:</strong> Este e-book é pessoal e intransmissível, apresenta marca de água do teu email ({watermarkLabel}), bloqueia cópia/impressão/atalhos de captura de ecrã e oculta o conteúdo se mudares de janela.
+            </span>
+            <button
+              type="button"
+              onClick={() => setSecurityInfoOpen(false)}
+              className="font-semibold text-[#006C98] underline cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Área do livro EPUB + gaveta lateral */}
       <div className="flex-1 flex relative overflow-hidden">
         <div className="flex-1 relative overflow-hidden">
           <div ref={viewerRef} className="w-full h-full overflow-y-auto" />
 
-          {/* Marca de água repetida e discreta com o email do cliente */}
+          {/* Marca de água repetida com o email do cliente */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-20 gap-x-8 p-8 place-items-center overflow-hidden opacity-[0.07]"
+            className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-20 gap-x-8 p-8 place-items-center overflow-hidden opacity-[0.1]"
           >
             {Array.from({ length: 9 }).map((_, i) => (
               <span

@@ -117,11 +117,11 @@ export function OrdersPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10">
-        <div className="bg-white rounded-2xl border border-[#D6E1E9] p-8 animate-pulse space-y-4">
-          <div className="h-6 bg-[#D6E1E9] rounded w-1/3" />
-          <div className="h-20 bg-[#F5F8FB] rounded-xl" />
-          <div className="h-20 bg-[#F5F8FB] rounded-xl" />
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+        <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-8 animate-pulse space-y-4">
+          <div className="h-6 bg-[#D6E1E9] dark:bg-[#243444] rounded w-1/3" />
+          <div className="h-20 bg-[#F5F8FB] dark:bg-[#1D2B3A] rounded-xl" />
+          <div className="h-20 bg-[#F5F8FB] dark:bg-[#1D2B3A] rounded-xl" />
         </div>
       </div>
     );
@@ -130,14 +130,14 @@ export function OrdersPage() {
   if (!firebaseUser) {
     return (
       <div className="max-w-lg mx-auto px-4 py-14 text-center">
-        <div className="bg-white rounded-2xl border border-[#D6E1E9] shadow-sm p-8">
-          <div className="w-12 h-12 rounded-xl bg-[#EAF7FD] border border-[#D6E1E9] flex items-center justify-center mx-auto mb-4">
-            <ShoppingBag size={22} color="#006C98" />
+        <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] shadow-sm p-8">
+          <div className="w-12 h-12 rounded-xl bg-[#EAF7FD] dark:bg-[#1A2D3D] border border-[#D6E1E9] dark:border-[#243444] flex items-center justify-center mx-auto mb-4">
+            <ShoppingBag size={22} color="#25A7E0" />
           </div>
-          <h1 className="text-2xl font-bold text-[#152635]">
+          <h1 className="text-2xl font-bold text-[#152635] dark:text-white">
             Histórico de compras
           </h1>
-          <p className="mt-2 text-sm text-[#526575]">
+          <p className="mt-2 text-sm text-[#526575] dark:text-[#94A6B8]">
             Inicia sessão para acompanhar os teus pedidos, códigos M-Pesa/e-Mola e prazos de garantia.
           </p>
           <Link
@@ -152,20 +152,20 @@ export function OrdersPage() {
   }
 
   return (
-    <div className="bg-[#F5F8FB] min-h-[calc(100vh-4rem)] py-8 sm:py-10">
+    <div className="py-6 sm:py-8">
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-[26px] sm:text-[32px] font-bold text-[#152635]">
+            <h1 className="text-2xl sm:text-[28px] font-bold text-[#152635] dark:text-white">
               Histórico de compras
             </h1>
-            <p className="text-sm text-[#526575] mt-1">
+            <p className="text-sm text-[#526575] dark:text-[#94A6B8] mt-1">
               Acompanha os teus pedidos de acesso, confirmações M-Pesa/e-Mola e garantia de {GUARANTEE_DAYS} dias.
             </p>
           </div>
           <Link
             to="/"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] text-sm font-semibold text-[#152635] whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1D2B3A] text-sm font-semibold text-[#152635] dark:text-white whitespace-nowrap shrink-0"
           >
             Explorar catálogo
           </Link>
@@ -186,16 +186,16 @@ export function OrdersPage() {
         )}
 
         {orders.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-[#D6E1E9] p-10 text-center">
-            <h2 className="text-lg font-bold text-[#152635]">
+          <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-10 text-center">
+            <h2 className="text-lg font-bold text-[#152635] dark:text-white">
               Ainda não fizeste nenhum pedido
             </h2>
-            <p className="mt-1.5 text-sm text-[#526575]">
-              Escolhe um e-book no marketplace e toca em “Solicitar acesso” para iniciar o pagamento por M-Pesa ou e-Mola.
+            <p className="mt-1.5 text-sm text-[#526575] dark:text-[#94A6B8]">
+              Escolhe um e-book no catálogo e toca em “Solicitar acesso” para iniciar o pagamento por M-Pesa ou e-Mola.
             </p>
             <Link
               to="/"
-              className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
+              className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
             >
               Ver e-books
             </Link>
@@ -224,12 +224,12 @@ export function OrdersPage() {
               return (
                 <div
                   key={order.id}
-                  className="bg-white rounded-2xl border border-[#D6E1E9] shadow-xs p-5 sm:p-6"
+                  className="bg-white dark:bg-[#16222E] rounded-[20px] border border-[#D6E1E9] dark:border-[#243444] shadow-xs p-5 sm:p-6"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#526575]">
-                        <span className="font-semibold text-[#152635] tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#526575] dark:text-[#94A6B8]">
+                        <span className="font-semibold text-[#152635] dark:text-white tabular-nums">
                           {order.code}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -244,12 +244,12 @@ export function OrdersPage() {
 
                       <Link
                         to={`/ebook/${order.ebookId}`}
-                        className="block text-lg font-bold text-[#152635] hover:text-[#006C98] transition-colors"
+                        className="block text-base sm:text-lg font-bold text-[#152635] dark:text-white hover:text-[#006C98] dark:hover:text-[#25A7E0] transition-colors"
                       >
                         {order.ebookTitle}
                       </Link>
 
-                      <p className="text-sm font-semibold text-[#152635] tabular-nums">
+                      <p className="text-sm font-semibold text-[#152635] dark:text-white tabular-nums">
                         {formatMZN(order.agreedPrice)}
                       </p>
                     </div>
@@ -267,9 +267,9 @@ export function OrdersPage() {
                       </span>
 
                       {order.payment && (
-                        <p className="text-xs text-[#526575]">
+                        <p className="text-xs text-[#526575] dark:text-[#94A6B8]">
                           {order.payment.method === 'mpesa' ? 'M-Pesa' : 'e-Mola'} · Ref.{' '}
-                          <span className="font-medium text-[#152635]">
+                          <span className="font-medium text-[#152635] dark:text-white">
                             {order.payment.reference}
                           </span>
                         </p>
@@ -278,9 +278,9 @@ export function OrdersPage() {
                   </div>
 
                   {order.status === 'pending' && (
-                    <div className="mt-4 pt-4 border-t border-[#D6E1E9] flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-[#526575]">
-                        Envia o código <strong>{order.code}</strong> pelo WhatsApp para combinar o pagamento.
+                    <div className="mt-4 pt-4 border-t border-[#D6E1E9] dark:border-[#243444] flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-[#526575] dark:text-[#94A6B8]">
+                        Envia o código <strong className="text-[#152635] dark:text-white">{order.code}</strong> pelo WhatsApp para combinar o pagamento.
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -299,7 +299,7 @@ export function OrdersPage() {
                           type="button"
                           disabled={cancellingId === order.id}
                           onClick={() => handleCancel(order.id)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] text-xs font-semibold text-[#526575] hover:text-[#B42318] hover:border-[#F7C6C2] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] text-xs font-semibold text-[#526575] dark:text-[#94A6B8] hover:text-[#B42318] hover:border-[#F7C6C2] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
                         >
                           <XCircle size={14} />
                           {cancellingId === order.id
@@ -311,22 +311,22 @@ export function OrdersPage() {
                   )}
 
                   {(order.status === 'confirmed' || order.status === 'refunded') && (
-                    <div className="mt-4 pt-4 border-t border-[#D6E1E9] space-y-3">
+                    <div className="mt-4 pt-4 border-t border-[#D6E1E9] dark:border-[#243444] space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="space-y-0.5">
                           {ent ? (
-                            <p className="text-xs text-[#526575] inline-flex items-center gap-1.5">
+                            <p className="text-xs text-[#526575] dark:text-[#94A6B8] inline-flex items-center gap-1.5">
                               <ShieldCheck size={14} color="#217346" />
                               <span>
                                 Garantia de {GUARANTEE_DAYS} dias:{' '}
-                                <strong className="text-[#152635]">
+                                <strong className="text-[#152635] dark:text-white">
                                   até {formatDateMZ(ent.guaranteeEndsAt)}
                                 </strong>
                                 {!withinGuarantee && ' (prazo expirado)'}
                               </span>
                             </p>
                           ) : (
-                            <p className="text-xs text-[#217346] font-medium">
+                            <p className="text-xs text-[#217346] dark:text-[#4ADE80] font-medium">
                               Pagamento confirmado. O acesso fica disponível na tua biblioteca.
                             </p>
                           )}
@@ -336,7 +336,7 @@ export function OrdersPage() {
                           {order.status === 'confirmed' && ent?.status === 'active' && (
                             <Link
                               to="/biblioteca"
-                              className="inline-flex items-center px-3.5 py-2 rounded-lg bg-[#EAF7FD] text-[#006C98] hover:bg-[#D6EEF9] text-xs font-semibold transition-colors whitespace-nowrap"
+                              className="inline-flex items-center px-3.5 py-2 rounded-lg bg-[#EAF7FD] dark:bg-[#1A2D3D] text-[#006C98] dark:text-[#25A7E0] hover:bg-[#D6EEF9] text-xs font-semibold transition-colors whitespace-nowrap"
                             >
                               Ir para a biblioteca
                             </Link>
@@ -351,7 +351,7 @@ export function OrdersPage() {
                                 );
                                 setRefundReason('');
                               }}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] text-xs font-semibold text-[#152635] hover:bg-[#F5F8FB] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] text-xs font-semibold text-[#152635] dark:text-white hover:bg-[#F5F8FB] dark:hover:bg-[#1D2B3A] transition-colors cursor-pointer"
                             >
                               <RotateCcw size={13} />
                               Pedir devolução
@@ -361,8 +361,8 @@ export function OrdersPage() {
                       </div>
 
                       {refundOrderId === order.id && (
-                        <div className="p-4 rounded-xl bg-[#F5F8FB] border border-[#D6E1E9] space-y-3">
-                          <p className="text-xs text-[#526575] leading-relaxed">
+                        <div className="p-4 rounded-xl bg-[#F5F8FB] dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] space-y-3">
+                          <p className="text-xs text-[#526575] dark:text-[#94A6B8] leading-relaxed">
                             Estás dentro do prazo de garantia de {GUARANTEE_DAYS} dias. Indica o motivo (opcional) para o administrador processar o reembolso por M-Pesa ou e-Mola.
                           </p>
                           <textarea
@@ -371,7 +371,7 @@ export function OrdersPage() {
                             value={refundReason}
                             onChange={(e) => setRefundReason(e.target.value)}
                             placeholder="Motivo do pedido de devolução (opcional)..."
-                            className="w-full px-3 py-2 rounded-lg border border-[#798B99] bg-white text-sm text-[#152635]"
+                            className="w-full px-3 py-2 rounded-lg border border-[#798B99] dark:border-[#34485B] bg-white dark:bg-[#0F1922] text-sm text-[#152635] dark:text-white"
                           />
                           <div className="flex flex-wrap gap-2">
                             <button
@@ -387,7 +387,7 @@ export function OrdersPage() {
                             <button
                               type="button"
                               onClick={() => setRefundOrderId(null)}
-                              className="px-3.5 py-2 rounded-lg border border-[#D6E1E9] bg-white text-xs font-semibold text-[#526575] cursor-pointer"
+                              className="px-3.5 py-2 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] bg-white dark:bg-[#16222E] text-xs font-semibold text-[#526575] dark:text-[#94A6B8] cursor-pointer"
                             >
                               Cancelar
                             </button>

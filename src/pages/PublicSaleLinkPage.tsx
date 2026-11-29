@@ -97,7 +97,7 @@ export function PublicSaleLinkPage() {
     <div className="min-h-[calc(100vh-4rem)] bg-[#F5F8FB] py-10 px-4">
       <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-[#D6E1E9] shadow-sm overflow-hidden">
         <div className="p-6 sm:p-8 grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
-          <div className="sm:col-span-4 max-w-[200px] mx-auto sm:max-w-none w-full">
+          <div className="sm:col-span-4 max-w-[170px] mx-auto sm:max-w-none w-full">
             <div className="rounded-xl overflow-hidden border border-[#D6E1E9]">
               <EbookCover src={ebook.coverUrl} title={ebook.title} />
             </div>

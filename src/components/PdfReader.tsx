@@ -48,6 +48,7 @@ export function PdfReader({
   const [zoom, setZoom] = useState<number>(1.0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [securityInfoOpen, setSecurityInfoOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [newBookmarkLabel, setNewBookmarkLabel] = useState('');
   const [loadingPage, setLoadingPage] = useState(true);
@@ -187,7 +188,7 @@ export function PdfReader({
         e.key === 'F12' ||
         e.key === 'PrintScreen' ||
         (ctrlOrMeta && ['s', 'p', 'c', 'x', 'u'].includes(key)) ||
-        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key));
+        (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c', 's'].includes(key));
 
       if (isBlockedShortcut) {
         e.preventDefault();
@@ -244,6 +245,14 @@ export function PdfReader({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setSecurityInfoOpen((v) => !v)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#B8DEC6] bg-[#EBF7F0] text-[#217346] text-xs font-semibold cursor-pointer"
+            >
+              Privacidade e Segurança
+            </button>
+
+            <button
+              type="button"
               onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
               aria-label="Reduzir zoom"
               className="p-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] cursor-pointer"
@@ -278,6 +287,23 @@ export function PdfReader({
         </header>
       )}
 
+      {securityInfoOpen && (
+        <div className="bg-[#EAF7FD] border-b border-[#25A7E0]/40 px-4 py-3 text-xs text-[#152635]">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Modo de leitura protegida:</strong> Este e-book é pessoal e intransmissível, apresenta marca de água do teu email ({watermarkLabel}), bloqueia cópia/impressão/atalhos de captura de ecrã e oculta o conteúdo se mudares de janela.
+            </span>
+            <button
+              type="button"
+              onClick={() => setSecurityInfoOpen(false)}
+              className="font-semibold text-[#006C98] underline cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Área principal de leitura */}
       <div className="flex-1 flex relative overflow-hidden">
         <div
@@ -288,10 +314,10 @@ export function PdfReader({
           <div className="relative bg-white rounded-xl shadow-md border border-[#D6E1E9] overflow-hidden">
             <canvas ref={canvasRef} className="block max-w-full" />
 
-            {/* Marca de água repetida e discreta com o email do cliente */}
+            {/* Marca de água repetida com o email do cliente */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-16 gap-x-8 p-6 place-items-center overflow-hidden opacity-[0.08]"
+              className="pointer-events-none absolute inset-0 grid grid-cols-2 sm:grid-cols-3 gap-y-16 gap-x-8 p-6 place-items-center overflow-hidden opacity-[0.11]"
             >
               {Array.from({ length: 9 }).map((_, i) => (
                 <span

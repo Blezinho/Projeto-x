@@ -320,22 +320,22 @@ export function EbookDetailPage() {
   const pendingMeta = ORDER_STATUS_META.pending;
 
   return (
-    <div className="bg-[#F5F8FB] min-h-[calc(100vh-4rem)] py-8 sm:py-10">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <div className="py-2 sm:py-4">
+      <div className="max-w-5xl mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-[#006C98] hover:text-[#005676]"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#006C98] dark:text-[#66C7F0] hover:text-[#005676]"
           >
             <ArrowLeft size={16} />
-            Voltar ao marketplace
+            Voltar ao catálogo
           </Link>
 
           {isAdmin && (
             <button
               type="button"
               onClick={handleCopySaleLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#EAF7FD] text-xs font-semibold text-[#006C98] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#EAF7FD] dark:hover:bg-[#1C2C3B] text-xs font-semibold text-[#006C98] dark:text-[#66C7F0] transition-colors cursor-pointer"
             >
               {copiedSaleLink ? <Check size={14} /> : <Copy size={14} />}
               {copiedSaleLink ? 'Link de venda copiado' : `Copiar link /v/${ebook.id}`}
@@ -344,16 +344,16 @@ export function EbookDetailPage() {
         </div>
 
         {/* Cartão principal do e-book */}
-        <div className="bg-white rounded-2xl border border-[#D6E1E9] shadow-sm p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-          <div className="md:col-span-4">
-            <div className="rounded-xl overflow-hidden border border-[#D6E1E9] shadow-xs">
+        <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] shadow-sm p-5 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 items-start">
+          <div className="md:col-span-3 flex justify-center md:justify-start">
+            <div className="w-40 sm:w-44 md:w-full max-w-[200px] rounded-xl overflow-hidden border border-[#D6E1E9] dark:border-[#243444] shadow-xs">
               <EbookCover src={ebook.coverUrl} title={ebook.title} />
             </div>
           </div>
 
-          <div className="md:col-span-8 flex flex-col gap-5">
+          <div className="md:col-span-9 flex flex-col gap-5">
             <div>
-              <div className="flex items-center gap-2 text-sm text-[#526575]">
+              <div className="flex items-center gap-2 text-sm text-[#526575] dark:text-[#94A6B8]">
                 <span>{ebook.niche}</span>
                 <span aria-hidden="true">·</span>
                 <span className="uppercase">{ebook.fileType}</span>
@@ -361,7 +361,7 @@ export function EbookDetailPage() {
                 <span>{ebook.author}</span>
               </div>
 
-              <h1 className="mt-2 text-[26px] sm:text-[32px] font-bold text-[#152635] leading-tight">
+              <h1 className="mt-2 text-[24px] sm:text-[30px] font-bold text-[#152635] dark:text-white leading-tight">
                 {ebook.title}
               </h1>
 
@@ -375,20 +375,20 @@ export function EbookDetailPage() {
               </div>
             </div>
 
-            <p className="text-base text-[#152635] leading-relaxed">
+            <p className="text-sm sm:text-base text-[#152635] dark:text-[#E2EAF0] leading-relaxed">
               {ebook.description}
             </p>
 
             {/* Módulo de compra contíguo */}
-            <div className="p-5 rounded-xl bg-[#F5F8FB] border border-[#D6E1E9] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="p-5 rounded-xl bg-[#F5F8FB] dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <p className="text-xs font-medium text-[#526575]">
+                <p className="text-xs font-medium text-[#526575] dark:text-[#94A6B8]">
                   Direito de leitura na sua conta
                 </p>
-                <p className="text-2xl font-bold text-[#152635] tabular-nums mt-0.5">
+                <p className="text-2xl font-bold text-[#152635] dark:text-white tabular-nums mt-0.5">
                   {formatMZN(ebook.price)}
                 </p>
-                <p className="text-xs text-[#526575] mt-1 inline-flex items-center gap-1.5">
+                <p className="text-xs text-[#526575] dark:text-[#94A6B8] mt-1 inline-flex items-center gap-1.5">
                   <ShieldCheck size={14} color="#217346" />
                   Garantia de {GUARANTEE_DAYS} dias após activação · Pagamento via M-Pesa ou e-Mola
                 </p>
@@ -428,7 +428,7 @@ export function EbookDetailPage() {
             {orderError && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 p-4 rounded-xl bg-[#FEF2F2] border border-[#F7C6C2] text-sm text-[#B42318]"
+                className="flex items-start gap-2.5 p-4 rounded-xl bg-[#FEF2F2] dark:bg-[#3A1B1D] border border-[#F7C6C2] dark:border-[#7B2B2E] text-sm text-[#B42318] dark:text-[#FCA5A5]"
               >
                 <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 <span>{orderError}</span>
@@ -449,11 +449,11 @@ export function EbookDetailPage() {
 
             {/* Painel de pedido pendente com instruções de pagamento por WhatsApp */}
             {!hasActiveAccess && pendingOrder && whatsappUrl && (
-              <div className="p-5 rounded-xl bg-white border border-[#D6E1E9] shadow-xs space-y-4">
+              <div className="p-5 rounded-xl bg-white dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs text-[#526575]">Código do pedido</p>
-                    <p className="text-lg font-bold text-[#152635] tabular-nums">
+                    <p className="text-xs text-[#526575] dark:text-[#94A6B8]">Código do pedido</p>
+                    <p className="text-lg font-bold text-[#152635] dark:text-white tabular-nums">
                       {pendingOrder.code}
                     </p>
                   </div>
@@ -469,20 +469,20 @@ export function EbookDetailPage() {
                   </span>
                 </div>
 
-                <p className="text-sm text-[#526575] leading-relaxed">
+                <p className="text-sm text-[#526575] dark:text-[#94A6B8] leading-relaxed">
                   O teu pedido foi registado com o preço de{' '}
-                  <strong className="text-[#152635] tabular-nums">
+                  <strong className="text-[#152635] dark:text-white tabular-nums">
                     {formatMZN(pendingOrder.agreedPrice)}
                   </strong>
                   . Toca no botão abaixo para abrir o WhatsApp do administrador e concluir o pagamento por M-Pesa ou e-Mola. Assim que o pagamento for confirmado, o e-book ficará disponível na tua biblioteca.
                 </p>
 
-                <div className="p-3 rounded-lg bg-[#F5F8FB] border border-[#D6E1E9] text-xs text-[#152635] flex items-center justify-between gap-3">
+                <div className="p-3 rounded-lg bg-[#F5F8FB] dark:bg-[#0F1922] border border-[#D6E1E9] dark:border-[#243444] text-xs text-[#152635] dark:text-[#E2EAF0] flex items-center justify-between gap-3">
                   <span className="truncate">{whatsappMessage}</span>
                   <button
                     type="button"
                     onClick={() => handleCopyMessage(whatsappMessage)}
-                    className="inline-flex items-center gap-1 text-[#006C98] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[#006C98] dark:text-[#25A7E0] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedMsg ? <Check size={14} /> : <Copy size={14} />}
                     {copiedMsg ? 'Copiada' : 'Copiar'}
@@ -503,7 +503,7 @@ export function EbookDetailPage() {
 
                   <Link
                     to="/compras"
-                    className="inline-flex items-center px-4 py-2.5 rounded-lg border border-[#D6E1E9] text-sm font-semibold text-[#152635] hover:bg-[#F5F8FB] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center px-4 py-2.5 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] text-sm font-semibold text-[#152635] dark:text-white hover:bg-[#F5F8FB] dark:hover:bg-[#243444] transition-colors whitespace-nowrap"
                   >
                     Ver em Compras
                   </Link>
@@ -516,10 +516,10 @@ export function EbookDetailPage() {
         {/* Avaliações verificadas */}
         <section
           id="avaliar"
-          className="mt-8 bg-white rounded-2xl border border-[#D6E1E9] shadow-xs p-6 sm:p-8"
+          className="mt-8 bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] shadow-xs p-6 sm:p-8"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-[#D6E1E9]">
-            <h2 className="text-xl font-bold text-[#152635]">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-[#D6E1E9] dark:border-[#243444]">
+            <h2 className="text-xl font-bold text-[#152635] dark:text-white">
               Avaliações de leitores
             </h2>
             <StarRating
@@ -533,18 +533,18 @@ export function EbookDetailPage() {
           {firebaseUser && isEmailVerified && hasActiveAccess && (
             <form
               onSubmit={handleSubmitReview}
-              className="my-5 p-5 rounded-xl bg-[#F5F8FB] border border-[#D6E1E9] space-y-4"
+              className="my-5 p-5 rounded-xl bg-[#F5F8FB] dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#152635]">
+                  <h3 className="text-sm font-bold text-[#152635] dark:text-white">
                     {myReview ? 'Editar a tua avaliação' : 'Avaliar este e-book'}
                   </h3>
-                  <p className="text-xs text-[#526575]">
+                  <p className="text-xs text-[#526575] dark:text-[#94A6B8]">
                     Como tens acesso activo, a tua opinião recebe o selo de compra verificada.
                   </p>
                 </div>
-                <span className="text-sm font-semibold text-[#152635] tabular-nums">
+                <span className="text-sm font-semibold text-[#152635] dark:text-white tabular-nums">
                   {reviewRating},0 de 5
                 </span>
               </div>
@@ -560,12 +560,12 @@ export function EbookDetailPage() {
                       aria-label={`${value} estrela${value > 1 ? 's' : ''}`}
                       aria-checked={reviewRating === value}
                       role="radio"
-                      className="p-1 rounded-md hover:bg-white transition-colors cursor-pointer"
+                      className="p-1 rounded-md hover:bg-white dark:hover:bg-[#243444] transition-colors cursor-pointer"
                     >
                       <Star
                         size={24}
                         strokeWidth={1.75}
-                        color="#152635"
+                        color={selected ? '#F29A0A' : '#798B99'}
                         fill={selected ? '#F29A0A' : 'transparent'}
                       />
                     </button>
@@ -576,7 +576,7 @@ export function EbookDetailPage() {
               <div>
                 <label
                   htmlFor="review-comment"
-                  className="block text-xs font-medium text-[#526575] mb-1"
+                  className="block text-xs font-medium text-[#526575] dark:text-[#94A6B8] mb-1"
                 >
                   Comentário (opcional)
                 </label>
@@ -587,7 +587,7 @@ export function EbookDetailPage() {
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
                   placeholder="Partilha o que achaste da leitura para ajudar outros leitores..."
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#798B99] bg-white text-sm text-[#152635] focus:outline-none focus:border-[#006C98]"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#798B99] dark:border-[#34485B] bg-white dark:bg-[#0F1922] text-sm text-[#152635] dark:text-white focus:outline-none focus:border-[#006C98]"
                 />
               </div>
 
@@ -619,26 +619,26 @@ export function EbookDetailPage() {
           )}
 
           {reviews.length === 0 ? (
-            <p className="py-6 text-sm text-[#526575]">
+            <p className="py-6 text-sm text-[#526575] dark:text-[#94A6B8]">
               Ainda não existem comentários públicos para este e-book. Leitores com acesso activo podem avaliar após a leitura.
             </p>
           ) : (
-            <div className="divide-y divide-[#D6E1E9]">
+            <div className="divide-y divide-[#D6E1E9] dark:divide-[#243444]">
               {reviews.map((rev) => (
                 <div key={rev.id} className="py-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-[#152635]">
+                      <span className="font-semibold text-sm text-[#152635] dark:text-white">
                         {rev.userName}
                       </span>
                       {rev.verified && (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#217346]">
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#217346] dark:text-[#4ADE80]">
                           <CheckCircle2 size={13} />
                           Compra verificada
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-[#526575]">
+                    <span className="text-xs text-[#526575] dark:text-[#94A6B8]">
                       {formatDateMZ(rev.updatedAt)}
                     </span>
                   </div>
@@ -646,7 +646,7 @@ export function EbookDetailPage() {
                     <StarRating rating={rev.rating} />
                   </div>
                   {rev.comment && (
-                    <p className="mt-2 text-sm text-[#152635] leading-relaxed">
+                    <p className="mt-2 text-sm text-[#152635] dark:text-[#E2EAF0] leading-relaxed">
                       {rev.comment}
                     </p>
                   )}

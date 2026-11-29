@@ -232,7 +232,7 @@ service cloud.firestore {
     }
 
     match /ebooks/{ebookId} {
-      allow get: if isValidId(ebookId) && (resource == null || existing().status in ['published', 'unlisted'] || isAdmin());
+      allow get: if isValidId(ebookId) && (resource == null || existing().status in ['published', 'unlisted'] || isAdmin() || (isEmailVerified() && hasActiveEntitlement(request.auth.uid, ebookId)));
       allow list: if existing().status == 'published' || isAdmin();
       allow create: if isValidId(ebookId) && isAdmin() && isValidEbook(incoming());
       allow update: if isValidId(ebookId)

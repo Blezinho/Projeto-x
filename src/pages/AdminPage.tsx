@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { AdminClientsAccessSection } from '../components/admin/AdminClientsAccessSection';
 import { AdminDashboardView } from '../components/admin/AdminDashboardView';
@@ -13,12 +13,12 @@ import {
 import { AdminLayout } from '../components/admin/AdminLayout';
 import { AdminSalesSection } from '../components/admin/AdminSalesSection';
 import {
-  AdminThemeMode,
   AdminView,
   DashboardPeriod,
 } from '../components/admin/adminTypes';
 import { ADMIN_EMAIL } from '../config';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import {
   subscribeAllEbooks,
   subscribeAllEntitlements,
@@ -46,8 +46,23 @@ const DEFAULT_NICHES = [
   'Marketing Digital',
 ];
 
+const VALID_VIEWS: AdminView[] = [
+  'dashboard',
+  'ebooks-list',
+  'ebooks-new',
+  'sales-orders',
+  'sales-confirm',
+  'sales-links',
+  'clients-access',
+  'refunds',
+  'reviews',
+  'reports',
+  'settings',
+];
+
 export function AdminPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     firebaseUser,
     profile,
@@ -58,18 +73,26 @@ export function AdminPage() {
     signInWithGoogle,
     signOut,
   } = useAuth();
+  const { themeMode, toggleTheme } = useTheme();
 
-  const [activeView, setActiveView] = useState<AdminView>('dashboard');
+  const secParam = searchParams.get('sec') as AdminView | null;
+  const initialView: AdminView =
+    secParam && VALID_VIEWS.includes(secParam) ? secParam : 'dashboard';
+
+  const [activeView, setActiveView] = useState<AdminView>(initialView);
   const [period, setPeriod] = useState<DashboardPeriod>('30d');
-  const [themeMode, setThemeMode] = useState<AdminThemeMode>(() => {
-    try {
-      return localStorage.getItem('pagefy_admin_theme') === 'dark'
-        ? 'dark'
-        : 'light';
-    } catch {
-      return 'light';
+
+  useEffect(() => {
+    if (secParam && VALID_VIEWS.includes(secParam) && secParam !== activeView) {
+      setActiveView(secParam);
     }
-  });
+  }, [secParam, activeView]);
+
+  function handleSelectView(view: AdminView) {
+    setFeedback(null);
+    setActiveView(view);
+    setSearchParams(view === 'dashboard' ? {} : { sec: view }, { replace: true });
+  }
 
   const [ebooks, setEbooks] = useState<Ebook[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -82,24 +105,6 @@ export function AdminPage() {
     type: 'success' | 'error' | 'warning';
     text: string;
   } | null>(null);
-
-  // Sincronizar classe .dark no <html> enquanto o painel /admin está aberto
-  useEffect(() => {
-    const root = document.documentElement;
-    if (themeMode === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem('pagefy_admin_theme', themeMode);
-    } catch {
-      // Silencioso
-    }
-    return () => {
-      root.classList.remove('dark');
-    };
-  }, [themeMode]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -204,14 +209,9 @@ export function AdminPage() {
   return (
     <AdminLayout
       activeView={activeView}
-      onSelectView={(v) => {
-        setFeedback(null);
-        setActiveView(v);
-      }}
+      onSelectView={handleSelectView}
       themeMode={themeMode}
-      onToggleTheme={() =>
-        setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))
-      }
+      onToggleTheme={toggleTheme}
       adminName={profile?.name || 'Administrador Pagefy'}
       adminEmail={firebaseUser.email || ADMIN_EMAIL}
       adminPhotoUrl={firebaseUser.photoURL}
@@ -259,7 +259,7 @@ export function AdminPage() {
           users={users}
           period={period}
           onChangePeriod={setPeriod}
-          onNavigate={setActiveView}
+          onNavigate={handleSelectView}
         />
       )}
 
@@ -272,7 +272,7 @@ export function AdminPage() {
             setNiches((prev) => (prev.includes(n) ? prev : [...prev, n]))
           }
           sellerUid={firebaseUser.uid}
-          onSwitchMode={(m) => setActiveView(m)}
+          onSwitchMode={(m) => handleSelectView(m)}
           onFeedback={setFeedback}
         />
       )}
