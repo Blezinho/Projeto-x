@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import { initializeApp, getApps, getApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -20,30 +21,54 @@ const DEFAULT_APPLET_CONFIG: AppletConfig = {
   storageBucket: 'gen-lang-client-0490705434.firebasestorage.app',
 };
 
-const ADMIN_EMAIL_NORMALIZED = 'pagefy01@gmail.com';
+const ADMIN_EMAIL_NORMALIZED = (
+  process.env.VITE_ADMIN_EMAIL ||
+  process.env.ADMIN_EMAIL ||
+  'pagefy01@gmail.com'
+)
+  .trim()
+  .toLowerCase();
 
 function loadAppletConfig(): AppletConfig {
-  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
   let fileCfg: Partial<AppletConfig> = {};
-  if (fs.existsSync(cfgPath)) {
-    try {
-      fileCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<AppletConfig>;
-    } catch {
-      // Fallback para variáveis de ambiente e configuração padrão
+
+  try {
+    const require = createRequire(import.meta.url);
+    fileCfg = require('../firebase-applet-config.json') as Partial<AppletConfig>;
+  } catch {
+    const candidates = [
+      path.resolve(process.cwd(), 'firebase-applet-config.json'),
+      new URL('../firebase-applet-config.json', import.meta.url).pathname,
+    ];
+    for (const cfgPath of candidates) {
+      if (cfgPath && fs.existsSync(cfgPath)) {
+        try {
+          fileCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<AppletConfig>;
+          break;
+        } catch {
+          // Continua para próxima alternativa
+        }
+      }
     }
   }
 
+  const projectId =
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    fileCfg.projectId ||
+    DEFAULT_APPLET_CONFIG.projectId;
+
+  const defaultDbForProject =
+    projectId === (fileCfg.projectId || DEFAULT_APPLET_CONFIG.projectId)
+      ? fileCfg.firestoreDatabaseId || DEFAULT_APPLET_CONFIG.firestoreDatabaseId
+      : '(default)';
+
   return {
-    projectId:
-      process.env.FIREBASE_PROJECT_ID ||
-      process.env.VITE_FIREBASE_PROJECT_ID ||
-      fileCfg.projectId ||
-      DEFAULT_APPLET_CONFIG.projectId,
+    projectId,
     firestoreDatabaseId:
       process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
       process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
-      fileCfg.firestoreDatabaseId ||
-      DEFAULT_APPLET_CONFIG.firestoreDatabaseId ||
+      defaultDbForProject ||
       '(default)',
     storageBucket:
       process.env.FIREBASE_STORAGE_BUCKET ||
@@ -125,16 +150,11 @@ async function verifyFirebaseToken(idToken: string): Promise<VerifiedTokenPayloa
     };
   } catch (adminErr) {
     const code = (adminErr as { code?: string })?.code || '';
-    // Se o token é explicitamente inválido ou expirado, rejeita de imediato
-    if (
-      code === 'auth/id-token-expired' ||
-      code === 'auth/id-token-revoked' ||
-      code === 'auth/argument-error'
-    ) {
+    if (code === 'auth/id-token-expired' || code === 'auth/id-token-revoked') {
       throw new HttpError(401, 'Sessão inválida ou expirada. Inicia sessão novamente.');
     }
 
-    // Fallback via Identity Toolkit caso o ambiente serverless não consiga buscar certificados via firebase-admin
+    // Fallback via Identity Toolkit caso o projectId/certificado falhe no ambiente serverless
     if (firebaseApiKey) {
       const lookupRes = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
@@ -201,6 +221,61 @@ async function fetchFirestoreDocViaUserToken(
   return (await res.json()) as FirestoreRestDoc;
 }
 
+async function queryActiveEntitlementViaUserToken(
+  uid: string,
+  ebookId: string,
+  idToken: string
+): Promise<boolean> {
+  const dbSegment = encodeURIComponent(firestoreDbId || '(default)');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${dbSegment}/documents:runQuery`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'entitlements' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              {
+                fieldFilter: {
+                  field: { fieldPath: 'userId' },
+                  op: 'EQUAL',
+                  value: { stringValue: uid },
+                },
+              },
+              {
+                fieldFilter: {
+                  field: { fieldPath: 'ebookId' },
+                  op: 'EQUAL',
+                  value: { stringValue: ebookId },
+                },
+              },
+              {
+                fieldFilter: {
+                  field: { fieldPath: 'status' },
+                  op: 'EQUAL',
+                  value: { stringValue: 'active' },
+                },
+              },
+            ],
+          },
+        },
+        limit: 1,
+      },
+    }),
+  });
+  if (!res.ok) return false;
+  const rows = (await res.json()) as Array<{ document?: FirestoreRestDoc }>;
+  return rows.some((r) => Boolean(r.document?.fields));
+}
+
 export async function authorizeReaderRequest(
   authHeader: string | undefined,
   ebookId: string
@@ -240,11 +315,27 @@ export async function authorizeReaderRequest(
 
     if (!isAdmin) {
       const entSnap = await db.collection('entitlements').doc(entDocId).get();
-      if (!entSnap.exists || entSnap.data()?.status !== 'active') {
-        throw new HttpError(
-          403,
-          'O teu direito de leitura não está activo ou foi revogado.'
-        );
+      if (entSnap.exists) {
+        if (entSnap.data()?.status !== 'active') {
+          throw new HttpError(
+            403,
+            'O teu direito de leitura não está activo ou foi revogado.'
+          );
+        }
+      } else {
+        const qSnap = await db
+          .collection('entitlements')
+          .where('userId', '==', uid)
+          .where('ebookId', '==', ebookId)
+          .where('status', '==', 'active')
+          .limit(1)
+          .get();
+        if (qSnap.empty) {
+          throw new HttpError(
+            403,
+            'O teu direito de leitura não está activo ou foi revogado.'
+          );
+        }
       }
     }
 
@@ -277,11 +368,25 @@ export async function authorizeReaderRequest(
       idToken
     );
     const entStatus = entDoc?.fields?.status?.stringValue;
-    if (!entDoc || entStatus !== 'active') {
-      throw new HttpError(
-        403,
-        'O teu direito de leitura não está activo ou foi revogado.'
+    if (entDoc) {
+      if (entStatus !== 'active') {
+        throw new HttpError(
+          403,
+          'O teu direito de leitura não está activo ou foi revogado.'
+        );
+      }
+    } else {
+      const hasQueryAccess = await queryActiveEntitlementViaUserToken(
+        uid,
+        ebookId,
+        idToken
       );
+      if (!hasQueryAccess) {
+        throw new HttpError(
+          403,
+          'O teu direito de leitura não está activo ou foi revogado.'
+        );
+      }
     }
   }
 
@@ -777,7 +882,7 @@ export async function getPdfInfoForReader(
 ) {
   const ctx = await authorizeReaderRequest(authHeader, ebookId);
   const fullBuf = await getEbookBuffer(ctx);
-  const pdfDoc = await PDFDocument.load(fullBuf);
+  const pdfDoc = await PDFDocument.load(fullBuf, { ignoreEncryption: true });
   return {
     totalPages: pdfDoc.getPageCount(),
     title: ctx.ebook.title,
@@ -793,7 +898,7 @@ export async function getPdfSinglePageBuffer(
 ): Promise<Buffer> {
   const ctx = await authorizeReaderRequest(authHeader, ebookId);
   const fullBuf = await getEbookBuffer(ctx);
-  const srcDoc = await PDFDocument.load(fullBuf);
+  const srcDoc = await PDFDocument.load(fullBuf, { ignoreEncryption: true });
   const total = srcDoc.getPageCount();
   if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > total) {
     throw new HttpError(400, `Página inválida (1 a ${total}).`);
@@ -830,14 +935,25 @@ export async function getEpubAssetForReader(
   assetPath: string
 ): Promise<{ data: Buffer; contentType: string }> {
   const ctx = await authorizeReaderRequest(authHeader, ebookId);
-  const cleanPath = decodeURIComponent(assetPath).replace(/^\/+/, '');
+  const cleanPath = decodeURIComponent(assetPath)
+    .replace(/^\/+/, '')
+    .replace(/^\.\//, '');
   if (!cleanPath || cleanPath.includes('..') || cleanPath.includes('\\')) {
     throw new HttpError(400, 'Caminho de secção inválido.');
   }
 
   const fullBuf = await getEbookBuffer(ctx);
   const zip = await JSZip.loadAsync(fullBuf);
-  const fileEntry = zip.file(cleanPath);
+  let fileEntry = zip.file(cleanPath);
+  if (!fileEntry) {
+    const lowerTarget = cleanPath.toLowerCase();
+    const matchedKey = Object.keys(zip.files).find(
+      (k) => !zip.files[k].dir && k.toLowerCase() === lowerTarget
+    );
+    if (matchedKey) {
+      fileEntry = zip.file(matchedKey);
+    }
+  }
   if (!fileEntry) {
     throw new HttpError(404, 'Secção do e-book não encontrada.');
   }

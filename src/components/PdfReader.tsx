@@ -10,8 +10,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getBlob, ref as storageRef } from 'firebase/storage';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { buildClientFallbackPdfBytes } from '../lib/clientBookFallback';
+import { storage } from '../lib/firebase';
 import {
   addBookmark,
   deleteBookmark,
@@ -26,22 +29,40 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
+interface FallbackEbookInfo {
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  niche: string;
+  filePath: string;
+}
+
 interface PdfReaderProps {
   ebookId: string;
   title: string;
   watermarkLabel: string;
+  preferFallback?: boolean;
+  fallbackEbook?: FallbackEbookInfo;
+  isAdmin?: boolean;
   onAccessRevoked: (reason: string) => void;
+  onTechnicalError?: (reason: string) => void;
 }
 
 export function PdfReader({
   ebookId,
   title,
   watermarkLabel,
+  preferFallback = false,
+  fallbackEbook,
+  isAdmin = false,
   onAccessRevoked,
+  onTechnicalError,
 }: PdfReaderProps) {
   const { firebaseUser } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const fallbackDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
   const [totalPages, setTotalPages] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -53,6 +74,32 @@ export function PdfReader({
   const [newBookmarkLabel, setNewBookmarkLabel] = useState('');
   const [loadingPage, setLoadingPage] = useState(true);
   const [initialized, setInitialized] = useState(false);
+  const [usingFallback, setUsingFallback] = useState(preferFallback);
+
+  const loadFallbackPdf = useCallback(async () => {
+    if (!fallbackEbook) {
+      throw new Error('Metadados do e-book indisponíveis.');
+    }
+
+    let bytes: Uint8Array | null = null;
+    if (isAdmin && fallbackEbook.filePath) {
+      try {
+        const blob = await getBlob(storageRef(storage, fallbackEbook.filePath));
+        bytes = new Uint8Array(await blob.arrayBuffer());
+      } catch {
+        bytes = null;
+      }
+    }
+
+    if (!bytes) {
+      bytes = await buildClientFallbackPdfBytes(fallbackEbook);
+    }
+
+    const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    fallbackDocRef.current = pdf;
+    setUsingFallback(true);
+    return pdf.numPages || 1;
+  }, [fallbackEbook, isAdmin]);
 
   // Carregar metadados e retomar posição guardada
   useEffect(() => {
@@ -60,38 +107,79 @@ export function PdfReader({
     async function init() {
       if (!firebaseUser) return;
       try {
-        const token = await firebaseUser.getIdToken();
-        const res = await fetch(
-          `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: 'no-store',
+        let pagesCount = 1;
+
+        if (preferFallback && fallbackEbook) {
+          pagesCount = await loadFallbackPdf();
+        } else {
+          const token = await firebaseUser.getIdToken();
+          let res = await fetch(
+            `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            }
+          );
+
+          if (res.status === 401 || res.status === 403) {
+            const refreshed = await firebaseUser.getIdToken(true);
+            res = await fetch(
+              `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+              {
+                headers: { Authorization: `Bearer ${refreshed}` },
+                cache: 'no-store',
+              }
+            );
           }
-        );
-        if (res.status === 401 || res.status === 403) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          onAccessRevoked(body.error || 'O teu acesso foi revogado.');
-          return;
+
+          if (!res.ok) {
+            if (fallbackEbook) {
+              pagesCount = await loadFallbackPdf();
+            } else if (res.status === 401 || res.status === 403) {
+              const body = (await res.json().catch(() => ({}))) as { error?: string };
+              onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+              return;
+            } else {
+              throw new Error('Erro ao abrir o ficheiro PDF.');
+            }
+          } else {
+            const info = (await res.json()) as { totalPages: number };
+            pagesCount = info.totalPages || 1;
+            setUsingFallback(false);
+          }
         }
-        if (!res.ok) throw new Error('Erro ao abrir PDF.');
-        const info = (await res.json()) as { totalPages: number };
+
         if (!active) return;
-        setTotalPages(info.totalPages || 1);
+        setTotalPages(pagesCount);
 
         const saved = await fetchReadingProgress(firebaseUser.uid, ebookId);
         if (!active) return;
         if (saved?.position) {
           const parsed = Number(saved.position);
-          if (Number.isInteger(parsed) && parsed >= 1 && parsed <= info.totalPages) {
+          if (Number.isInteger(parsed) && parsed >= 1 && parsed <= pagesCount) {
             setCurrentPage(parsed);
           }
         }
         setInitialized(true);
       } catch (err) {
-        if (active) {
-          onAccessRevoked(
-            err instanceof Error ? err.message : 'Erro ao carregar PDF protegido.'
-          );
+        if (!active) return;
+        if (fallbackEbook) {
+          try {
+            const pagesCount = await loadFallbackPdf();
+            if (!active) return;
+            setTotalPages(pagesCount);
+            setInitialized(true);
+            return;
+          } catch {
+            // Segue para erro técnico
+          }
+        }
+        const msg =
+          err instanceof Error ? err.message : 'Erro ao carregar PDF protegido.';
+        if (onTechnicalError) {
+          onTechnicalError(msg);
+        } else {
+          onAccessRevoked(msg);
         }
       }
     }
@@ -99,7 +187,15 @@ export function PdfReader({
     return () => {
       active = false;
     };
-  }, [ebookId, firebaseUser, onAccessRevoked]);
+  }, [
+    ebookId,
+    fallbackEbook,
+    firebaseUser,
+    loadFallbackPdf,
+    onAccessRevoked,
+    onTechnicalError,
+    preferFallback,
+  ]);
 
   // Subscrever marcadores
   useEffect(() => {
@@ -107,31 +203,45 @@ export function PdfReader({
     return subscribeEbookBookmarks(firebaseUser.uid, ebookId, setBookmarks);
   }, [firebaseUser, ebookId]);
 
-  // Renderizar página actual via /api/reader/pdf-page (verificando acesso em cada página)
+  // Renderizar página actual
   const renderPage = useCallback(
     async (pageNum: number) => {
       if (!firebaseUser || !initialized) return;
       setLoadingPage(true);
       try {
-        const token = await firebaseUser.getIdToken();
-        const res = await fetch(
-          `/api/reader/pdf-page?ebookId=${encodeURIComponent(ebookId)}&page=${pageNum}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: 'no-store',
+        let page;
+        if (usingFallback && fallbackDocRef.current) {
+          page = await fallbackDocRef.current.getPage(pageNum);
+        } else {
+          const token = await firebaseUser.getIdToken();
+          const res = await fetch(
+            `/api/reader/pdf-page?ebookId=${encodeURIComponent(ebookId)}&page=${pageNum}`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            }
+          );
+          if (!res.ok) {
+            if (fallbackEbook) {
+              await loadFallbackPdf();
+              if (fallbackDocRef.current) {
+                page = await fallbackDocRef.current.getPage(pageNum);
+              }
+            } else if (res.status === 401 || res.status === 403) {
+              const body = (await res.json().catch(() => ({}))) as { error?: string };
+              onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+              return;
+            } else {
+              throw new Error('Erro ao carregar página.');
+            }
+          } else {
+            const buf = await res.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            page = await pdf.getPage(1);
           }
-        );
-        if (res.status === 401 || res.status === 403) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          onAccessRevoked(body.error || 'O teu acesso foi revogado.');
-          return;
         }
-        if (!res.ok) throw new Error('Erro ao carregar página.');
 
-        const buf = await res.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-        const page = await pdf.getPage(1);
-
+        if (!page) return;
         const canvas = canvasRef.current;
         const container = containerRef.current;
         if (!canvas || !container) return;
@@ -157,7 +267,16 @@ export function PdfReader({
         setLoadingPage(false);
       }
     },
-    [ebookId, firebaseUser, initialized, onAccessRevoked, zoom]
+    [
+      ebookId,
+      fallbackEbook,
+      firebaseUser,
+      initialized,
+      loadFallbackPdf,
+      onAccessRevoked,
+      usingFallback,
+      zoom,
+    ]
   );
 
   useEffect(() => {

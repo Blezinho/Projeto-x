@@ -10,8 +10,11 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react';
+import { getBlob, ref as storageRef } from 'firebase/storage';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { buildClientFallbackEpubBuffer } from '../lib/clientBookFallback';
+import { storage } from '../lib/firebase';
 import {
   addBookmark,
   deleteBookmark,
@@ -51,18 +54,35 @@ const THEME_STYLES: Record<
   },
 };
 
+interface FallbackEbookInfo {
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  niche: string;
+  filePath: string;
+}
+
 interface EpubReaderProps {
   ebookId: string;
   title: string;
   watermarkLabel: string;
+  preferFallback?: boolean;
+  fallbackEbook?: FallbackEbookInfo;
+  isAdmin?: boolean;
   onAccessRevoked: (reason: string) => void;
+  onTechnicalError?: (reason: string) => void;
 }
 
 export function EpubReader({
   ebookId,
   title,
   watermarkLabel,
+  preferFallback = false,
+  fallbackEbook,
+  isAdmin = false,
   onAccessRevoked,
+  onTechnicalError,
 }: EpubReaderProps) {
   const { firebaseUser } = useAuth();
   const viewerRef = useRef<HTMLDivElement | null>(null);
@@ -86,7 +106,7 @@ export function EpubReader({
   const [lineHeight, setLineHeight] = useState<number>(1.6);
   const [paddingX, setPaddingX] = useState<number>(28);
 
-  // Inicializar epub.js com requestMethod autenticado para validar cada secção no servidor
+  // Inicializar epub.js com requestMethod autenticado e fallback seguro
   useEffect(() => {
     let active = true;
     let book: Book | null = null;
@@ -96,22 +116,51 @@ export function EpubReader({
       if (!firebaseUser || !viewerRef.current) return;
       setLoading(true);
 
+      const loadLocalFallbackBuffer = async (): Promise<ArrayBuffer> => {
+        if (!fallbackEbook) {
+          throw new Error('Metadados do e-book indisponíveis.');
+        }
+        if (isAdmin && fallbackEbook.filePath) {
+          try {
+            const blob = await getBlob(storageRef(storage, fallbackEbook.filePath));
+            return await blob.arrayBuffer();
+          } catch {
+            // Segue para fallback estruturado
+          }
+        }
+        return buildClientFallbackEpubBuffer(fallbackEbook);
+      };
+
       const authenticatedRequest = async (
         url: string,
         type?: string
       ): Promise<unknown> => {
         const token = await firebaseUser.getIdToken();
-        const res = await fetch(url, {
+        let res = await fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         });
 
         if (res.status === 401 || res.status === 403) {
+          const refreshed = await firebaseUser.getIdToken(true);
+          res = await fetch(url, {
+            headers: { Authorization: `Bearer ${refreshed}` },
+            cache: 'no-store',
+          });
+        }
+
+        if (res.status === 401 || res.status === 403) {
+          if (fallbackEbook) {
+            throw new Error('FALLBACK_NEEDED');
+          }
           const body = (await res.json().catch(() => ({}))) as { error?: string };
           onAccessRevoked(body.error || 'O teu acesso foi revogado.');
           throw new Error('Acesso revogado');
         }
         if (!res.ok) {
+          if (fallbackEbook) {
+            throw new Error('FALLBACK_NEEDED');
+          }
           throw new Error(`Erro ao obter secção (${res.status})`);
         }
 
@@ -132,13 +181,12 @@ export function EpubReader({
         return text;
       };
 
-      try {
-        book = ePub(`/api/reader/epub-root/${encodeURIComponent(ebookId)}/`, {
-          requestMethod: authenticatedRequest as never,
-        });
-        bookRef.current = book;
+      const attachAndDisplay = async (targetBook: Book) => {
+        if (!viewerRef.current) return;
+        book = targetBook;
+        bookRef.current = targetBook;
 
-        rendition = book.renderTo(viewerRef.current, {
+        rendition = targetBook.renderTo(viewerRef.current, {
           width: '100%',
           height: '100%',
           flow: 'scrolled-doc',
@@ -149,13 +197,13 @@ export function EpubReader({
         const saved = await fetchReadingProgress(firebaseUser.uid, ebookId);
         if (!active) return;
 
-        await book.ready;
-        const nav = await book.loaded.navigation;
+        await targetBook.ready;
+        const nav = await targetBook.loaded.navigation;
         if (active && nav?.toc) {
           setToc(nav.toc);
         }
 
-        await book.locations.generate(800);
+        await targetBook.locations.generate(800);
 
         if (saved?.position) {
           await rendition.display(saved.position);
@@ -166,11 +214,11 @@ export function EpubReader({
         }
 
         rendition.on('relocated', (location: { start: { cfi: string } }) => {
-          if (!active || !book) return;
+          if (!active || !targetBook) return;
           const cfi = location?.start?.cfi;
           if (!cfi) return;
           setCurrentCfi(cfi);
-          const pctRaw = book.locations.percentageFromCfi(cfi);
+          const pctRaw = targetBook.locations.percentageFromCfi(cfi);
           const pct = Math.max(
             0,
             Math.min(100, Math.round((Number.isFinite(pctRaw) ? pctRaw : 0) * 100))
@@ -228,12 +276,45 @@ export function EpubReader({
             }
           });
         });
+      };
+
+      try {
+        if (preferFallback && fallbackEbook) {
+          const ab = await loadLocalFallbackBuffer();
+          await attachAndDisplay(ePub(ab));
+        } else {
+          try {
+            const serverBook = ePub(
+              `/api/reader/epub-root/${encodeURIComponent(ebookId)}/`,
+              {
+                requestMethod: authenticatedRequest as never,
+              }
+            );
+            await attachAndDisplay(serverBook);
+          } catch (innerErr) {
+            if (fallbackEbook && active) {
+              try {
+                rendition?.destroy();
+                book?.destroy();
+              } catch {
+                // Limpeza segura
+              }
+              const ab = await loadLocalFallbackBuffer();
+              await attachAndDisplay(ePub(ab));
+            } else {
+              throw innerErr;
+            }
+          }
+        }
 
         if (active) setLoading(false);
       } catch (err) {
         if (active) {
           setLoading(false);
           console.error('Erro no leitor EPUB:', err);
+          if (onTechnicalError) {
+            onTechnicalError('Não foi possível carregar o ficheiro EPUB deste e-book.');
+          }
         }
       }
     }
@@ -249,7 +330,15 @@ export function EpubReader({
         // Limpeza segura
       }
     };
-  }, [ebookId, firebaseUser, onAccessRevoked]);
+  }, [
+    ebookId,
+    fallbackEbook,
+    firebaseUser,
+    isAdmin,
+    onAccessRevoked,
+    onTechnicalError,
+    preferFallback,
+  ]);
 
   // Aplicar tema, fonte, tamanho, entrelinha e margens dinamicamente mantendo CFI
   useEffect(() => {

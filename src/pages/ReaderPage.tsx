@@ -1,14 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  where,
+} from 'firebase/firestore';
 import { EyeOff, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { EpubReader } from '../components/EpubReader';
 import { PdfReader } from '../components/PdfReader';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
 import { useAuth } from '../contexts/AuthContext';
+import { db } from '../lib/firebase';
+import { Ebook } from '../types';
+
+interface FallbackEbookMeta {
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  niche: string;
+  filePath: string;
+  fileType: 'pdf' | 'epub';
+}
 
 export function ReaderPage() {
   const { ebookId } = useParams<{ ebookId: string }>();
-  const { firebaseUser, isEmailVerified, loading: authLoading } = useAuth();
+  const { firebaseUser, isAdmin, isEmailVerified, loading: authLoading } = useAuth();
 
   const [verifying, setVerifying] = useState(true);
   const [isObscured, setIsObscured] = useState(false);
@@ -19,8 +40,85 @@ export function ReaderPage() {
     fileType: 'pdf' | 'epub';
     title: string;
     watermarkLabel: string;
+    preferFallback?: boolean;
+    fallbackEbook?: FallbackEbookMeta;
   } | null>(null);
   const [deniedMessage, setDeniedMessage] = useState<string | null>(null);
+  const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
+
+  const checkClientFirestoreAccess = useCallback(
+    async (
+      uid: string,
+      targetEbookId: string,
+      adminUser: boolean
+    ): Promise<{
+      hasAccess: boolean;
+      ebook: FallbackEbookMeta | null;
+      reason?: string;
+    }> => {
+      let hasAccess = adminUser;
+      let revokedExplicitly = false;
+
+      if (!hasAccess) {
+        const directRef = doc(db, 'entitlements', `${uid}_${targetEbookId}`);
+        const directSnap = await getDoc(directRef).catch(() => null);
+        if (directSnap?.exists()) {
+          const status = directSnap.data()?.status;
+          if (status === 'active') {
+            hasAccess = true;
+          } else {
+            revokedExplicitly = true;
+          }
+        } else {
+          const q = query(
+            collection(db, 'entitlements'),
+            where('userId', '==', uid),
+            where('ebookId', '==', targetEbookId),
+            where('status', '==', 'active'),
+            limit(1)
+          );
+          const qSnap = await getDocs(q).catch(() => null);
+          if (qSnap && !qSnap.empty) {
+            hasAccess = true;
+          }
+        }
+      }
+
+      if (!hasAccess) {
+        return {
+          hasAccess: false,
+          ebook: null,
+          reason: revokedExplicitly
+            ? 'O teu direito de leitura foi revogado pelo administrador.'
+            : 'Não tens permissão activa para ler este e-book.',
+        };
+      }
+
+      const ebookSnap = await getDoc(doc(db, 'ebooks', targetEbookId)).catch(() => null);
+      if (!ebookSnap?.exists()) {
+        return {
+          hasAccess: false,
+          ebook: null,
+          reason: 'Este e-book já não se encontra disponível no sistema.',
+        };
+      }
+
+      const data = ebookSnap.data() as Omit<Ebook, 'id'>;
+      return {
+        hasAccess: true,
+        ebook: {
+          id: ebookSnap.id,
+          title: String(data.title || 'E-book Pagefy'),
+          author: String(data.author || 'Autor Pagefy'),
+          description: String(data.description || ''),
+          niche: String(data.niche || 'Geral'),
+          filePath: String(data.filePath || ''),
+          fileType: data.fileType === 'epub' ? 'epub' : 'pdf',
+        },
+      };
+    },
+    []
+  );
 
   const verifyAccess = useCallback(async () => {
     if (!firebaseUser || !isEmailVerified || !ebookId) {
@@ -39,46 +137,86 @@ export function ReaderPage() {
       });
     }
 
+    const clientCheckPromise = checkClientFirestoreAccess(
+      firebaseUser.uid,
+      ebookId,
+      isAdmin
+    ).catch(() => null);
+
     try {
       let res = await callVerify(false);
 
-      // Se houver falha de permissão com token antigo, actualiza uma vez o ID token
       if (res.status === 401 || res.status === 403) {
         res = await callVerify(true);
       }
 
       const contentType = res.headers.get('content-type') || '';
       const isJson = contentType.includes('application/json');
+      const clientCheck = await clientCheckPromise;
 
-      if (!res.ok) {
-        const body = isJson
-          ? ((await res.json().catch(() => ({}))) as { error?: string })
-          : {};
-        setAuthorizedData(null);
-        setDeniedMessage(
-          body.error ||
-            (res.status >= 500 || !isJson
-              ? `Não foi possível comunicar com o servidor do leitor (HTTP ${res.status}). Verifica a ligação e tenta novamente.`
-              : 'Não tens permissão activa para ler este e-book.')
-        );
+      if (res.ok && isJson) {
+        const data = (await res.json()) as {
+          fileType: 'pdf' | 'epub';
+          title: string;
+          watermarkLabel: string;
+        };
+        setDeniedMessage(null);
+        setLoadErrorMessage(null);
+        setAuthorizedData({
+          ...data,
+          preferFallback: false,
+          fallbackEbook: clientCheck?.ebook || undefined,
+        });
         return;
       }
 
-      const data = (await res.json()) as {
-        fileType: 'pdf' | 'epub';
-        title: string;
-        watermarkLabel: string;
-      };
-      setDeniedMessage(null);
-      setAuthorizedData(data);
+      // Se o servidor de API falhou (ex.: Vercel sem variáveis de servidor ou rota indisponível),
+      // mas o Firestore confirmou acesso activo para este utilizador, abre em modo protegido local.
+      if (clientCheck?.hasAccess && clientCheck.ebook) {
+        setDeniedMessage(null);
+        setLoadErrorMessage(null);
+        setAuthorizedData({
+          fileType: clientCheck.ebook.fileType,
+          title: clientCheck.ebook.title,
+          watermarkLabel: firebaseUser.email || firebaseUser.uid,
+          preferFallback: true,
+          fallbackEbook: clientCheck.ebook,
+        });
+        return;
+      }
+
+      const body = isJson
+        ? ((await res.json().catch(() => ({}))) as { error?: string })
+        : {};
+      setAuthorizedData(null);
+      setLoadErrorMessage(null);
+      setDeniedMessage(
+        clientCheck?.reason ||
+          body.error ||
+          'Não tens permissão activa para ler este e-book.'
+      );
     } catch {
+      const clientCheck = await clientCheckPromise;
+      if (clientCheck?.hasAccess && clientCheck.ebook) {
+        setDeniedMessage(null);
+        setLoadErrorMessage(null);
+        setAuthorizedData({
+          fileType: clientCheck.ebook.fileType,
+          title: clientCheck.ebook.title,
+          watermarkLabel: firebaseUser.email || firebaseUser.uid,
+          preferFallback: true,
+          fallbackEbook: clientCheck.ebook,
+        });
+        return;
+      }
+
       setDeniedMessage(
         'Leitura disponível apenas com ligação à internet para validar o teu acesso.'
       );
     } finally {
       setVerifying(false);
     }
-  }, [ebookId, firebaseUser, isEmailVerified]);
+  }, [checkClientFirestoreAccess, ebookId, firebaseUser, isAdmin, isEmailVerified]);
 
   useEffect(() => {
     if (!authLoading) {
@@ -230,7 +368,8 @@ export function ReaderPage() {
     );
   }
 
-  if (deniedMessage || !authorizedData || !ebookId) {
+  if (deniedMessage || loadErrorMessage || !authorizedData || !ebookId) {
+    const isDenied = Boolean(deniedMessage) || !authorizedData;
     return (
       <div className="min-h-screen bg-[#F5F8FB] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-2xl border border-[#F7C6C2] p-8 text-center space-y-4">
@@ -238,16 +377,19 @@ export function ReaderPage() {
             <ShieldAlert size={24} color="#B42318" />
           </div>
           <h1 className="text-xl font-bold text-[#152635]">
-            Acesso indisponível
+            {isDenied ? 'Acesso indisponível' : 'Erro ao abrir o e-book'}
           </h1>
           <p className="text-sm text-[#526575] leading-relaxed">
-            {deniedMessage || 'Não tens um acesso activo para este título.'}
+            {deniedMessage ||
+              loadErrorMessage ||
+              'Não tens um acesso activo para este título.'}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
               type="button"
               onClick={() => {
                 setVerifying(true);
+                setLoadErrorMessage(null);
                 void verifyAccess();
               }}
               className="px-4 py-2 rounded-lg bg-[#006C98] text-white text-sm font-semibold cursor-pointer"
@@ -290,9 +432,15 @@ export function ReaderPage() {
               ebookId={ebookId}
               title={authorizedData.title}
               watermarkLabel={authorizedData.watermarkLabel}
+              preferFallback={authorizedData.preferFallback}
+              fallbackEbook={authorizedData.fallbackEbook}
+              isAdmin={isAdmin}
               onAccessRevoked={(reason) => {
                 setAuthorizedData(null);
                 setDeniedMessage(reason);
+              }}
+              onTechnicalError={(reason) => {
+                setLoadErrorMessage(reason);
               }}
             />
           ) : (
@@ -300,9 +448,15 @@ export function ReaderPage() {
               ebookId={ebookId}
               title={authorizedData.title}
               watermarkLabel={authorizedData.watermarkLabel}
+              preferFallback={authorizedData.preferFallback}
+              fallbackEbook={authorizedData.fallbackEbook}
+              isAdmin={isAdmin}
               onAccessRevoked={(reason) => {
                 setAuthorizedData(null);
                 setDeniedMessage(reason);
+              }}
+              onTechnicalError={(reason) => {
+                setLoadErrorMessage(reason);
               }}
             />
           )}
