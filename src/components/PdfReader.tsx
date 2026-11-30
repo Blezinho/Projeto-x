@@ -6,7 +6,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  ShieldCheck,
   Trash2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -22,6 +24,10 @@ import {
   saveReadingProgress,
   subscribeEbookBookmarks,
 } from '../lib/library';
+import {
+  getBookBinaryFromCache,
+  saveBookBinaryToCache,
+} from '../lib/localCache';
 import { Bookmark } from '../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -45,6 +51,7 @@ interface PdfReaderProps {
   preferFallback?: boolean;
   fallbackEbook?: FallbackEbookInfo;
   isAdmin?: boolean;
+  isAdminPreview?: boolean;
   onAccessRevoked: (reason: string) => void;
   onTechnicalError?: (reason: string) => void;
 }
@@ -56,27 +63,54 @@ export function PdfReader({
   preferFallback = false,
   fallbackEbook,
   isAdmin = false,
+  isAdminPreview = false,
   onAccessRevoked,
   onTechnicalError,
 }: PdfReaderProps) {
   const { firebaseUser } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const fallbackDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+  const localDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
   const [totalPages, setTotalPages] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [zoom, setZoom] = useState<number>(1.0);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [adminBannerVisible, setAdminBannerVisible] = useState(true);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [securityInfoOpen, setSecurityInfoOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [newBookmarkLabel, setNewBookmarkLabel] = useState('');
   const [loadingPage, setLoadingPage] = useState(true);
   const [initialized, setInitialized] = useState(false);
-  const [usingFallback, setUsingFallback] = useState(preferFallback);
+  const [usingLocalDoc, setUsingLocalDoc] = useState(preferFallback);
+
+  const mountPdfBytes = useCallback(
+    async (bytes: Uint8Array, persistInCache = true) => {
+      const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+      localDocRef.current = pdf;
+      setUsingLocalDoc(true);
+      if (persistInCache) {
+        void saveBookBinaryToCache(
+          { ebookId, filePath: fallbackEbook?.filePath },
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+          'application/pdf'
+        );
+      }
+      return pdf.numPages || 1;
+    },
+    [ebookId, fallbackEbook?.filePath]
+  );
 
   const loadFallbackPdf = useCallback(async () => {
+    const cached = await getBookBinaryFromCache({
+      ebookId,
+      filePath: fallbackEbook?.filePath,
+    });
+    if (cached) {
+      return mountPdfBytes(new Uint8Array(cached.buffer), false);
+    }
+
     if (!fallbackEbook) {
       throw new Error('Metadados do e-book indisponíveis.');
     }
@@ -91,17 +125,15 @@ export function PdfReader({
       }
     }
 
+    const fromStorage = Boolean(bytes);
     if (!bytes) {
       bytes = await buildClientFallbackPdfBytes(fallbackEbook);
     }
 
-    const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
-    fallbackDocRef.current = pdf;
-    setUsingFallback(true);
-    return pdf.numPages || 1;
-  }, [fallbackEbook, isAdmin]);
+    return mountPdfBytes(bytes, fromStorage);
+  }, [ebookId, fallbackEbook, isAdmin, mountPdfBytes]);
 
-  // Carregar metadados e retomar posição guardada
+  // Carregar metadados, tentar cache local primeiro e retomar posição guardada
   useEffect(() => {
     let active = true;
     async function init() {
@@ -109,43 +141,74 @@ export function PdfReader({
       try {
         let pagesCount = 1;
 
-        if (preferFallback && fallbackEbook) {
+        const cached = await getBookBinaryFromCache({
+          ebookId,
+          filePath: fallbackEbook?.filePath,
+        });
+
+        if (cached) {
+          pagesCount = await mountPdfBytes(new Uint8Array(cached.buffer), false);
+        } else if (preferFallback && fallbackEbook) {
           pagesCount = await loadFallbackPdf();
         } else {
           const token = await firebaseUser.getIdToken();
-          let res = await fetch(
-            `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+          let fileRes = await fetch(
+            `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
             {
               headers: { Authorization: `Bearer ${token}` },
               cache: 'no-store',
             }
-          );
+          ).catch(() => null);
 
-          if (res.status === 401 || res.status === 403) {
+          if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
             const refreshed = await firebaseUser.getIdToken(true);
-            res = await fetch(
-              `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+            fileRes = await fetch(
+              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
               {
                 headers: { Authorization: `Bearer ${refreshed}` },
                 cache: 'no-store',
               }
-            );
+            ).catch(() => null);
           }
 
-          if (!res.ok) {
-            if (fallbackEbook) {
-              pagesCount = await loadFallbackPdf();
-            } else if (res.status === 401 || res.status === 403) {
-              const body = (await res.json().catch(() => ({}))) as { error?: string };
-              onAccessRevoked(body.error || 'O teu acesso foi revogado.');
-              return;
-            } else {
-              throw new Error('Erro ao abrir o ficheiro PDF.');
-            }
+          if (fileRes?.ok) {
+            const buf = new Uint8Array(await fileRes.arrayBuffer());
+            pagesCount = await mountPdfBytes(buf, true);
           } else {
-            const info = (await res.json()) as { totalPages: number };
-            pagesCount = info.totalPages || 1;
-            setUsingFallback(false);
+            let res = await fetch(
+              `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+              {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: 'no-store',
+              }
+            );
+
+            if (res.status === 401 || res.status === 403) {
+              const refreshed = await firebaseUser.getIdToken(true);
+              res = await fetch(
+                `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+                {
+                  headers: { Authorization: `Bearer ${refreshed}` },
+                  cache: 'no-store',
+                }
+              );
+            }
+
+            if (!res.ok) {
+              if (fallbackEbook) {
+                pagesCount = await loadFallbackPdf();
+              } else if (res.status === 401 || res.status === 403) {
+                const body = (await res.json().catch(() => ({}))) as { error?: string };
+                onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+                return;
+              } else {
+                throw new Error('Erro ao abrir o ficheiro PDF.');
+              }
+            } else {
+              const info = (await res.json()) as { totalPages: number };
+              pagesCount = info.totalPages || 1;
+              setUsingLocalDoc(false);
+            }
           }
         }
 
@@ -192,6 +255,7 @@ export function PdfReader({
     fallbackEbook,
     firebaseUser,
     loadFallbackPdf,
+    mountPdfBytes,
     onAccessRevoked,
     onTechnicalError,
     preferFallback,
@@ -203,15 +267,15 @@ export function PdfReader({
     return subscribeEbookBookmarks(firebaseUser.uid, ebookId, setBookmarks);
   }, [firebaseUser, ebookId]);
 
-  // Renderizar página actual
+  // Renderizar página actual (local sempre que possível para zero chamadas repetidas ao servidor)
   const renderPage = useCallback(
     async (pageNum: number) => {
       if (!firebaseUser || !initialized) return;
       setLoadingPage(true);
       try {
         let page;
-        if (usingFallback && fallbackDocRef.current) {
-          page = await fallbackDocRef.current.getPage(pageNum);
+        if (usingLocalDoc && localDocRef.current) {
+          page = await localDocRef.current.getPage(pageNum);
         } else {
           const token = await firebaseUser.getIdToken();
           const res = await fetch(
@@ -224,8 +288,8 @@ export function PdfReader({
           if (!res.ok) {
             if (fallbackEbook) {
               await loadFallbackPdf();
-              if (fallbackDocRef.current) {
-                page = await fallbackDocRef.current.getPage(pageNum);
+              if (localDocRef.current) {
+                page = await localDocRef.current.getPage(pageNum);
               }
             } else if (res.status === 401 || res.status === 403) {
               const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -274,7 +338,7 @@ export function PdfReader({
       initialized,
       loadFallbackPdf,
       onAccessRevoked,
-      usingFallback,
+      usingLocalDoc,
       zoom,
     ]
   );
@@ -362,6 +426,19 @@ export function PdfReader({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAdminPreview && (
+              <button
+                type="button"
+                onClick={() => setAdminBannerVisible((v) => !v)}
+                title="Modo de Visualização do Administrador — acesso com privilégios especiais"
+                aria-label="Modo de Visualização do Administrador"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#25A7E0]/45 bg-[#EAF7FD] text-[#006C98] text-xs font-semibold cursor-pointer hover:bg-[#DCF1FB] transition-colors"
+              >
+                <ShieldCheck size={14} className="shrink-0 text-[#006C98]" />
+                <span className="hidden md:inline">Modo Admin</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSecurityInfoOpen((v) => !v)}
@@ -406,6 +483,45 @@ export function PdfReader({
         </header>
       )}
 
+      {isAdminPreview && adminBannerVisible && (
+        <div
+          role="status"
+          className="bg-[#F3FAFE] border-b border-[#25A7E0]/30 px-4 py-2 text-xs text-[#1E3A50]"
+        >
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-6 h-6 rounded-md bg-[#EAF7FD] border border-[#25A7E0]/35 flex items-center justify-center shrink-0">
+                <ShieldCheck size={14} className="text-[#006C98]" />
+              </span>
+              <p className="truncate sm:whitespace-normal leading-snug">
+                <strong className="font-semibold text-[#006C98]">
+                  Modo de Visualização do Administrador
+                </strong>
+                <span className="text-[#526575]">
+                  {' '}· A ver com privilégios especiais (pré-visualização sem compra; outros utilizadores não têm acesso).
+                </span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                to="/admin?sec=ebooks-list"
+                className="font-semibold text-[#006C98] hover:underline"
+              >
+                Painel admin
+              </Link>
+              <button
+                type="button"
+                onClick={() => setAdminBannerVisible(false)}
+                aria-label="Ocultar aviso de visualização do administrador"
+                className="p-1 rounded-md text-[#526575] hover:bg-[#EAF7FD] hover:text-[#006C98] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {securityInfoOpen && (
         <div className="bg-[#EAF7FD] border-b border-[#25A7E0]/40 px-4 py-3 text-xs text-[#152635]">
           <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -425,6 +541,21 @@ export function PdfReader({
 
       {/* Área principal de leitura */}
       <div className="flex-1 flex relative overflow-hidden">
+        {isAdminPreview && (!controlsVisible || !adminBannerVisible) && (
+          <button
+            type="button"
+            onClick={() => {
+              setControlsVisible(true);
+              setAdminBannerVisible(true);
+            }}
+            title="Modo de Visualização do Administrador — clica para ver detalhes"
+            className="absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/90 backdrop-blur border border-[#25A7E0]/40 text-[#006C98] text-[11px] font-semibold shadow-xs hover:bg-[#EAF7FD] transition-colors cursor-pointer"
+          >
+            <ShieldCheck size={13} />
+            <span>Modo Admin</span>
+          </button>
+        )}
+
         <div
           ref={containerRef}
           onClick={() => setControlsVisible((v) => !v)}

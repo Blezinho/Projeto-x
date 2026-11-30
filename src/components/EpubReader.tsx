@@ -8,7 +8,9 @@ import {
   List,
   Plus,
   Settings,
+  ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
 import { getBlob, ref as storageRef } from 'firebase/storage';
 import { Link } from 'react-router-dom';
@@ -22,6 +24,10 @@ import {
   saveReadingProgress,
   subscribeEbookBookmarks,
 } from '../lib/library';
+import {
+  getBookBinaryFromCache,
+  saveBookBinaryToCache,
+} from '../lib/localCache';
 import { Bookmark } from '../types';
 
 type ReaderTheme = 'light' | 'sepia' | 'dark';
@@ -70,6 +76,7 @@ interface EpubReaderProps {
   preferFallback?: boolean;
   fallbackEbook?: FallbackEbookInfo;
   isAdmin?: boolean;
+  isAdminPreview?: boolean;
   onAccessRevoked: (reason: string) => void;
   onTechnicalError?: (reason: string) => void;
 }
@@ -81,6 +88,7 @@ export function EpubReader({
   preferFallback = false,
   fallbackEbook,
   isAdmin = false,
+  isAdminPreview = false,
   onAccessRevoked,
   onTechnicalError,
 }: EpubReaderProps) {
@@ -90,6 +98,7 @@ export function EpubReader({
   const renditionRef = useRef<Rendition | null>(null);
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [adminBannerVisible, setAdminBannerVisible] = useState(true);
   const [securityInfoOpen, setSecurityInfoOpen] = useState(false);
   const [drawer, setDrawer] = useState<'none' | 'toc' | 'bookmarks' | 'prefs'>('none');
   const [toc, setToc] = useState<NavItem[]>([]);
@@ -106,7 +115,7 @@ export function EpubReader({
   const [lineHeight, setLineHeight] = useState<number>(1.6);
   const [paddingX, setPaddingX] = useState<number>(28);
 
-  // Inicializar epub.js com requestMethod autenticado e fallback seguro
+  // Inicializar epub.js dando prioridade à cache local em IndexedDB
   useEffect(() => {
     let active = true;
     let book: Book | null = null;
@@ -117,13 +126,26 @@ export function EpubReader({
       setLoading(true);
 
       const loadLocalFallbackBuffer = async (): Promise<ArrayBuffer> => {
+        const cached = await getBookBinaryFromCache({
+          ebookId,
+          filePath: fallbackEbook?.filePath,
+        });
+        if (cached) {
+          return cached.buffer;
+        }
         if (!fallbackEbook) {
           throw new Error('Metadados do e-book indisponíveis.');
         }
         if (isAdmin && fallbackEbook.filePath) {
           try {
             const blob = await getBlob(storageRef(storage, fallbackEbook.filePath));
-            return await blob.arrayBuffer();
+            const ab = await blob.arrayBuffer();
+            void saveBookBinaryToCache(
+              { ebookId, filePath: fallbackEbook.filePath },
+              ab,
+              'application/epub+zip'
+            );
+            return ab;
           } catch {
             // Segue para fallback estruturado
           }
@@ -279,30 +301,67 @@ export function EpubReader({
       };
 
       try {
-        if (preferFallback && fallbackEbook) {
+        const cached = await getBookBinaryFromCache({
+          ebookId,
+          filePath: fallbackEbook?.filePath,
+        });
+
+        if (cached) {
+          await attachAndDisplay(ePub(cached.buffer));
+        } else if (preferFallback && fallbackEbook) {
           const ab = await loadLocalFallbackBuffer();
           await attachAndDisplay(ePub(ab));
         } else {
-          try {
-            const serverBook = ePub(
-              `/api/reader/epub-root/${encodeURIComponent(ebookId)}/`,
+          const token = await firebaseUser.getIdToken();
+          let fileRes = await fetch(
+            `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            }
+          ).catch(() => null);
+
+          if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
+            const refreshed = await firebaseUser.getIdToken(true);
+            fileRes = await fetch(
+              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
               {
-                requestMethod: authenticatedRequest as never,
+                headers: { Authorization: `Bearer ${refreshed}` },
+                cache: 'no-store',
               }
+            ).catch(() => null);
+          }
+
+          if (fileRes?.ok) {
+            const ab = await fileRes.arrayBuffer();
+            void saveBookBinaryToCache(
+              { ebookId, filePath: fallbackEbook?.filePath },
+              ab,
+              'application/epub+zip'
             );
-            await attachAndDisplay(serverBook);
-          } catch (innerErr) {
-            if (fallbackEbook && active) {
-              try {
-                rendition?.destroy();
-                book?.destroy();
-              } catch {
-                // Limpeza segura
+            await attachAndDisplay(ePub(ab));
+          } else {
+            try {
+              const serverBook = ePub(
+                `/api/reader/epub-root/${encodeURIComponent(ebookId)}/`,
+                {
+                  requestMethod: authenticatedRequest as never,
+                }
+              );
+              await attachAndDisplay(serverBook);
+            } catch (innerErr) {
+              if (fallbackEbook && active) {
+                try {
+                  rendition?.destroy();
+                  book?.destroy();
+                } catch {
+                  // Limpeza segura
+                }
+                const ab = await loadLocalFallbackBuffer();
+                await attachAndDisplay(ePub(ab));
+              } else {
+                throw innerErr;
               }
-              const ab = await loadLocalFallbackBuffer();
-              await attachAndDisplay(ePub(ab));
-            } else {
-              throw innerErr;
             }
           }
         }
@@ -448,6 +507,22 @@ export function EpubReader({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {isAdminPreview && (
+              <button
+                type="button"
+                onClick={() => setAdminBannerVisible((v) => !v)}
+                title="Modo de Visualização do Administrador — acesso com privilégios especiais"
+                aria-label="Modo de Visualização do Administrador"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  theme === 'dark'
+                    ? 'border-[#25A7E0]/40 bg-[#006C98]/25 text-[#7DD3FC] hover:bg-[#006C98]/40'
+                    : 'border-[#25A7E0]/45 bg-[#EAF7FD] text-[#006C98] hover:bg-[#DCF1FB]'
+                }`}
+              >
+                <ShieldCheck size={14} className="shrink-0" />
+                <span className="hidden md:inline">Modo Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSecurityInfoOpen((v) => !v)}
@@ -486,6 +561,65 @@ export function EpubReader({
         </header>
       )}
 
+      {isAdminPreview && adminBannerVisible && (
+        <div
+          role="status"
+          className={`border-b px-4 py-2 text-xs shrink-0 ${
+            theme === 'dark'
+              ? 'bg-[#122636] border-[#25A7E0]/30 text-[#DCEAF4]'
+              : 'bg-[#F3FAFE] border-[#25A7E0]/30 text-[#1E3A50]'
+          }`}
+        >
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 ${
+                  theme === 'dark'
+                    ? 'bg-[#006C98]/30 border-[#25A7E0]/40 text-[#7DD3FC]'
+                    : 'bg-[#EAF7FD] border-[#25A7E0]/35 text-[#006C98]'
+                }`}
+              >
+                <ShieldCheck size={14} />
+              </span>
+              <p className="truncate sm:whitespace-normal leading-snug">
+                <strong
+                  className={
+                    theme === 'dark' ? 'font-semibold text-[#7DD3FC]' : 'font-semibold text-[#006C98]'
+                  }
+                >
+                  Modo de Visualização do Administrador
+                </strong>
+                <span className={theme === 'dark' ? 'text-[#9FB8CC]' : 'text-[#526575]'}>
+                  {' '}· A ver com privilégios especiais (pré-visualização sem compra; outros utilizadores não têm acesso).
+                </span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                to="/admin?sec=ebooks-list"
+                className={`font-semibold hover:underline ${
+                  theme === 'dark' ? 'text-[#7DD3FC]' : 'text-[#006C98]'
+                }`}
+              >
+                Painel admin
+              </Link>
+              <button
+                type="button"
+                onClick={() => setAdminBannerVisible(false)}
+                aria-label="Ocultar aviso de visualização do administrador"
+                className={`p-1 rounded-md cursor-pointer ${
+                  theme === 'dark'
+                    ? 'text-[#9FB8CC] hover:bg-[#006C98]/30 hover:text-white'
+                    : 'text-[#526575] hover:bg-[#EAF7FD] hover:text-[#006C98]'
+                }`}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {securityInfoOpen && (
         <div className="bg-[#EAF7FD] border-b border-[#25A7E0]/40 px-4 py-3 text-xs text-[#152635] shrink-0">
           <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -505,6 +639,25 @@ export function EpubReader({
 
       {/* Área do livro EPUB + gaveta lateral */}
       <div className="flex-1 flex relative overflow-hidden">
+        {isAdminPreview && (!controlsVisible || !adminBannerVisible) && (
+          <button
+            type="button"
+            onClick={() => {
+              setControlsVisible(true);
+              setAdminBannerVisible(true);
+            }}
+            title="Modo de Visualização do Administrador — clica para ver detalhes"
+            className={`absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg backdrop-blur border text-[11px] font-semibold shadow-xs transition-colors cursor-pointer ${
+              theme === 'dark'
+                ? 'bg-[#122636]/90 border-[#25A7E0]/40 text-[#7DD3FC] hover:bg-[#006C98]/40'
+                : 'bg-white/90 border-[#25A7E0]/40 text-[#006C98] hover:bg-[#EAF7FD]'
+            }`}
+          >
+            <ShieldCheck size={13} />
+            <span>Modo Admin</span>
+          </button>
+        )}
+
         <div className="flex-1 relative overflow-hidden">
           <div ref={viewerRef} className="w-full h-full overflow-y-auto" />
 

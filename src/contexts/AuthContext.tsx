@@ -13,6 +13,12 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { isAdminEmail } from '../config';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import {
+  getCachedUserProfile,
+  getSessionHint,
+  setCachedUserProfile,
+  setSessionHint,
+} from '../lib/localCache';
 import { seedStarterEbooksIfEmpty } from '../data/seedCatalog';
 import { normalizePhoneMZ, UserProfile } from '../types';
 
@@ -20,6 +26,7 @@ interface AuthContextValue {
   firebaseUser: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  hasSessionHint: boolean;
   isEmailVerified: boolean;
   isAdmin: boolean;
   isAdminEmailUnverified: boolean;
@@ -61,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [hasSessionHint, setHasSessionHint] = useState(() => getSessionHint());
 
   const isEmailAdmin = (user: User | null, verified: boolean) =>
     Boolean(user && isAdminEmail(user.email) && verified);
@@ -69,13 +77,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     firebaseUser && isAdminEmail(firebaseUser.email) && !isEmailVerified
   );
 
+  function buildFallbackProfile(
+    user: User,
+    fallbackName?: string,
+    fallbackPhone?: string
+  ): UserProfile {
+    const verified = Boolean(user.emailVerified);
+    return {
+      uid: user.uid,
+      name:
+        fallbackName?.trim() ||
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        'Leitor Pagefy',
+      email: user.email || '',
+      ...(fallbackPhone ? { phone: normalizePhoneMZ(fallbackPhone) } : {}),
+      role: isEmailAdmin(user, verified) ? 'admin' : 'user',
+      createdAt: new Date().toISOString(),
+    };
+  }
+
   async function syncUserProfile(user: User, fallbackName?: string, fallbackPhone?: string) {
+    const cached = getCachedUserProfile(user.uid);
+    if (cached) {
+      setProfile(cached);
+    }
+
     const userRef = doc(db, 'users', user.uid);
     let snap;
     try {
       snap = await getDoc(userRef);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+    } catch {
+      const localProfile = cached || buildFallbackProfile(user, fallbackName, fallbackPhone);
+      setProfile(localProfile);
+      setCachedUserProfile(user.uid, localProfile);
+      return localProfile;
     }
 
     const verified = Boolean(user.emailVerified);
@@ -91,11 +127,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       try {
         await setDoc(userRef, newProfile);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
+      } catch {
+        // Mantém perfil local caso o Firestore esteja temporariamente offline
       }
       const created: UserProfile = { uid: user.uid, ...newProfile };
       setProfile(created);
+      setCachedUserProfile(user.uid, created);
       if (created.role === 'admin' && verified) {
         void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
       }
@@ -115,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setProfile(loaded);
+    setCachedUserProfile(user.uid, loaded);
 
     if ((loaded.role === 'admin' || isEmailAdmin(user, verified)) && verified) {
       void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
@@ -126,10 +164,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       setIsEmailVerified(Boolean(user?.emailVerified));
+      setSessionHint(Boolean(user));
+      setHasSessionHint(Boolean(user));
       if (!user) {
         setProfile(null);
         setLoading(false);
         return;
+      }
+      const cached = getCachedUserProfile(user.uid);
+      if (cached) {
+        setProfile(cached);
+        setLoading(false);
       }
       try {
         await syncUserProfile(user);
@@ -174,6 +219,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function signOut() {
     await firebaseSignOut(auth);
+    setSessionHint(false);
+    setHasSessionHint(false);
     setProfile(null);
     setIsEmailVerified(false);
   }
@@ -181,10 +228,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function updatePhone(phone: string) {
     if (!firebaseUser || !profile) return;
     const normalized = normalizePhoneMZ(phone);
+    const updated = { ...profile, phone: normalized };
+    setProfile(updated);
+    setCachedUserProfile(firebaseUser.uid, updated);
     const userRef = doc(db, 'users', firebaseUser.uid);
     try {
-      await setDoc(userRef, { ...profile, phone: normalized }, { merge: true });
-      setProfile({ ...profile, phone: normalized });
+      await setDoc(userRef, updated, { merge: true });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${firebaseUser.uid}`);
     }
@@ -219,6 +268,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         profile,
         loading,
+        hasSessionHint,
         isEmailVerified,
         isAdmin,
         isAdminEmailUnverified,

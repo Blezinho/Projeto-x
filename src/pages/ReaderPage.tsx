@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   query,
   where,
@@ -13,9 +15,15 @@ import { EyeOff, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { EpubReader } from '../components/EpubReader';
 import { PdfReader } from '../components/PdfReader';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
+import { STARTER_EBOOKS } from '../data/seedCatalog';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
-import { Ebook } from '../types';
+import {
+  getCachedEbooks,
+  getCachedEntitlements,
+  setCachedEntitlements,
+} from '../lib/localCache';
+import { Ebook, Entitlement } from '../types';
 
 interface FallbackEbookMeta {
   id: string;
@@ -27,9 +35,12 @@ interface FallbackEbookMeta {
   fileType: 'pdf' | 'epub';
 }
 
+const VERIFY_RECHECK_TTL_MS = 120_000;
+
 export function ReaderPage() {
   const { ebookId } = useParams<{ ebookId: string }>();
   const { firebaseUser, isAdmin, isEmailVerified, loading: authLoading } = useAuth();
+  const lastVerifiedAtRef = useRef<number>(0);
 
   const [verifying, setVerifying] = useState(true);
   const [isObscured, setIsObscured] = useState(false);
@@ -40,6 +51,7 @@ export function ReaderPage() {
     fileType: 'pdf' | 'epub';
     title: string;
     watermarkLabel: string;
+    isAdminPreview?: boolean;
     preferFallback?: boolean;
     fallbackEbook?: FallbackEbookMeta;
   } | null>(null);
@@ -53,40 +65,73 @@ export function ReaderPage() {
       adminUser: boolean
     ): Promise<{
       hasAccess: boolean;
+      isAdminPreview: boolean;
       ebook: FallbackEbookMeta | null;
       reason?: string;
     }> => {
-      let hasAccess = adminUser;
+      let hasPurchasedEntitlement = false;
       let revokedExplicitly = false;
 
-      if (!hasAccess) {
-        const directRef = doc(db, 'entitlements', `${uid}_${targetEbookId}`);
-        const directSnap = await getDoc(directRef).catch(() => null);
-        if (directSnap?.exists()) {
-          const status = directSnap.data()?.status;
-          if (status === 'active') {
-            hasAccess = true;
-          } else {
-            revokedExplicitly = true;
-          }
-        } else {
-          const q = query(
-            collection(db, 'entitlements'),
-            where('userId', '==', uid),
-            where('ebookId', '==', targetEbookId),
-            where('status', '==', 'active'),
-            limit(1)
+      const directRef = doc(db, 'entitlements', `${uid}_${targetEbookId}`);
+      const directSnap = await getDocFromServer(directRef)
+        .catch(() => getDoc(directRef))
+        .catch(() => null);
+
+      if (directSnap?.exists()) {
+        const entData = directSnap.data() as Omit<Entitlement, 'id'>;
+        if (entData.status === 'active') {
+          hasPurchasedEntitlement = true;
+          const existingCached = getCachedEntitlements(uid).filter(
+            (e) => e.id !== directSnap.id
           );
-          const qSnap = await getDocs(q).catch(() => null);
-          if (qSnap && !qSnap.empty) {
-            hasAccess = true;
+          setCachedEntitlements(uid, [
+            ...existingCached,
+            { id: directSnap.id, ...entData },
+          ]);
+        } else {
+          revokedExplicitly = true;
+        }
+      } else {
+        const q = query(
+          collection(db, 'entitlements'),
+          where('userId', '==', uid),
+          where('ebookId', '==', targetEbookId),
+          where('status', '==', 'active'),
+          limit(1)
+        );
+        const qSnap = await getDocsFromServer(q)
+          .catch(() => getDocs(q))
+          .catch(() => null);
+        if (qSnap && !qSnap.empty) {
+          hasPurchasedEntitlement = true;
+          const matched = qSnap.docs[0];
+          const entData = matched.data() as Omit<Entitlement, 'id'>;
+          const existingCached = getCachedEntitlements(uid).filter(
+            (e) => e.id !== matched.id
+          );
+          setCachedEntitlements(uid, [
+            ...existingCached,
+            { id: matched.id, ...entData },
+          ]);
+        } else {
+          const cachedEnt = getCachedEntitlements(uid).find(
+            (e) => e.ebookId === targetEbookId
+          );
+          if (cachedEnt?.status === 'active') {
+            hasPurchasedEntitlement = true;
+          } else if (cachedEnt?.status === 'revoked') {
+            revokedExplicitly = true;
           }
         }
       }
 
+      const hasAccess = adminUser || hasPurchasedEntitlement;
+      const isAdminPreview = adminUser && !hasPurchasedEntitlement;
+
       if (!hasAccess) {
         return {
           hasAccess: false,
+          isAdminPreview: false,
           ebook: null,
           reason: revokedExplicitly
             ? 'O teu direito de leitura foi revogado pelo administrador.'
@@ -94,20 +139,33 @@ export function ReaderPage() {
         };
       }
 
-      const ebookSnap = await getDoc(doc(db, 'ebooks', targetEbookId)).catch(() => null);
-      if (!ebookSnap?.exists()) {
+      const ebookRef = doc(db, 'ebooks', targetEbookId);
+      const ebookSnap = await getDocFromServer(ebookRef)
+        .catch(() => getDoc(ebookRef))
+        .catch(() => null);
+      const cachedBook =
+        getCachedEbooks().find((b) => b.id === targetEbookId) ||
+        STARTER_EBOOKS.find((b) => b.id === targetEbookId) ||
+        null;
+
+      if (!ebookSnap?.exists() && !cachedBook) {
         return {
           hasAccess: false,
+          isAdminPreview: false,
           ebook: null,
           reason: 'Este e-book já não se encontra disponível no sistema.',
         };
       }
 
-      const data = ebookSnap.data() as Omit<Ebook, 'id'>;
+      const data = ebookSnap?.exists()
+        ? (ebookSnap.data() as Omit<Ebook, 'id'>)
+        : cachedBook!;
+
       return {
         hasAccess: true,
+        isAdminPreview,
         ebook: {
-          id: ebookSnap.id,
+          id: ebookSnap?.id || cachedBook!.id,
           title: String(data.title || 'E-book Pagefy'),
           author: String(data.author || 'Autor Pagefy'),
           description: String(data.description || ''),
@@ -120,109 +178,129 @@ export function ReaderPage() {
     []
   );
 
-  const verifyAccess = useCallback(async () => {
-    if (!firebaseUser || !isEmailVerified || !ebookId) {
-      setVerifying(false);
-      return;
-    }
-
-    async function callVerify(forceRefresh: boolean) {
-      if (!firebaseUser || !ebookId) {
-        throw new Error('Sessão inválida.');
-      }
-      const token = await firebaseUser.getIdToken(forceRefresh);
-      return fetch(`/api/reader/verify?ebookId=${encodeURIComponent(ebookId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      });
-    }
-
-    const clientCheckPromise = checkClientFirestoreAccess(
-      firebaseUser.uid,
-      ebookId,
-      isAdmin
-    ).catch(() => null);
-
-    try {
-      let res = await callVerify(false);
-
-      if (res.status === 401 || res.status === 403) {
-        res = await callVerify(true);
-      }
-
-      const contentType = res.headers.get('content-type') || '';
-      const isJson = contentType.includes('application/json');
-      const clientCheck = await clientCheckPromise;
-
-      if (res.ok && isJson) {
-        const data = (await res.json()) as {
-          fileType: 'pdf' | 'epub';
-          title: string;
-          watermarkLabel: string;
-        };
-        setDeniedMessage(null);
-        setLoadErrorMessage(null);
-        setAuthorizedData({
-          ...data,
-          preferFallback: false,
-          fallbackEbook: clientCheck?.ebook || undefined,
-        });
+  const verifyAccess = useCallback(
+    async (force = false) => {
+      if (!firebaseUser || !isEmailVerified || !ebookId) {
+        setVerifying(false);
         return;
       }
 
-      // Se o servidor de API falhou (ex.: Vercel sem variáveis de servidor ou rota indisponível),
-      // mas o Firestore confirmou acesso activo para este utilizador, abre em modo protegido local.
-      if (clientCheck?.hasAccess && clientCheck.ebook) {
-        setDeniedMessage(null);
-        setLoadErrorMessage(null);
-        setAuthorizedData({
-          fileType: clientCheck.ebook.fileType,
-          title: clientCheck.ebook.title,
-          watermarkLabel: firebaseUser.email || firebaseUser.uid,
-          preferFallback: true,
-          fallbackEbook: clientCheck.ebook,
-        });
+      if (
+        !force &&
+        authorizedData &&
+        Date.now() - lastVerifiedAtRef.current < VERIFY_RECHECK_TTL_MS
+      ) {
         return;
       }
 
-      const body = isJson
-        ? ((await res.json().catch(() => ({}))) as { error?: string })
-        : {};
-      setAuthorizedData(null);
-      setLoadErrorMessage(null);
-      setDeniedMessage(
-        clientCheck?.reason ||
-          body.error ||
-          'Não tens permissão activa para ler este e-book.'
-      );
-    } catch {
-      const clientCheck = await clientCheckPromise;
-      if (clientCheck?.hasAccess && clientCheck.ebook) {
-        setDeniedMessage(null);
-        setLoadErrorMessage(null);
-        setAuthorizedData({
-          fileType: clientCheck.ebook.fileType,
-          title: clientCheck.ebook.title,
-          watermarkLabel: firebaseUser.email || firebaseUser.uid,
-          preferFallback: true,
-          fallbackEbook: clientCheck.ebook,
+      async function callVerify(forceRefresh: boolean) {
+        if (!firebaseUser || !ebookId) {
+          throw new Error('Sessão inválida.');
+        }
+        const token = await firebaseUser.getIdToken(forceRefresh);
+        return fetch(`/api/reader/verify?ebookId=${encodeURIComponent(ebookId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
         });
-        return;
       }
 
-      setDeniedMessage(
-        'Leitura disponível apenas com ligação à internet para validar o teu acesso.'
-      );
-    } finally {
-      setVerifying(false);
-    }
-  }, [checkClientFirestoreAccess, ebookId, firebaseUser, isAdmin, isEmailVerified]);
+      const clientCheckPromise = checkClientFirestoreAccess(
+        firebaseUser.uid,
+        ebookId,
+        isAdmin
+      ).catch(() => null);
+
+      try {
+        let res = await callVerify(false);
+
+        if (res.status === 401 || res.status === 403) {
+          res = await callVerify(true);
+        }
+
+        const contentType = res.headers.get('content-type') || '';
+        const isJson = contentType.includes('application/json');
+        const clientCheck = await clientCheckPromise;
+
+        if (res.ok && isJson) {
+          const data = (await res.json()) as {
+            fileType: 'pdf' | 'epub';
+            title: string;
+            watermarkLabel: string;
+            isAdminPreview?: boolean;
+          };
+          lastVerifiedAtRef.current = Date.now();
+          setDeniedMessage(null);
+          setLoadErrorMessage(null);
+          setAuthorizedData({
+            ...data,
+            isAdminPreview:
+              typeof data.isAdminPreview === 'boolean'
+                ? data.isAdminPreview
+                : Boolean(clientCheck?.isAdminPreview ?? isAdmin),
+            preferFallback: false,
+            fallbackEbook: clientCheck?.ebook || undefined,
+          });
+          return;
+        }
+
+        if (clientCheck?.hasAccess && clientCheck.ebook) {
+          lastVerifiedAtRef.current = Date.now();
+          setDeniedMessage(null);
+          setLoadErrorMessage(null);
+          setAuthorizedData({
+            fileType: clientCheck.ebook.fileType,
+            title: clientCheck.ebook.title,
+            watermarkLabel: firebaseUser.email || firebaseUser.uid,
+            isAdminPreview: clientCheck.isAdminPreview,
+            preferFallback: true,
+            fallbackEbook: clientCheck.ebook,
+          });
+          return;
+        }
+
+        const body = isJson
+          ? ((await res.json().catch(() => ({}))) as { error?: string })
+          : {};
+        setAuthorizedData(null);
+        setLoadErrorMessage(null);
+        setDeniedMessage(
+          clientCheck?.reason ||
+            body.error ||
+            'Não tens permissão activa para ler este e-book.'
+        );
+      } catch {
+        const clientCheck = await clientCheckPromise;
+        if (clientCheck?.hasAccess && clientCheck.ebook) {
+          lastVerifiedAtRef.current = Date.now();
+          setDeniedMessage(null);
+          setLoadErrorMessage(null);
+          setAuthorizedData({
+            fileType: clientCheck.ebook.fileType,
+            title: clientCheck.ebook.title,
+            watermarkLabel: firebaseUser.email || firebaseUser.uid,
+            isAdminPreview: clientCheck.isAdminPreview,
+            preferFallback: true,
+            fallbackEbook: clientCheck.ebook,
+          });
+          return;
+        }
+
+        setDeniedMessage(
+          'Não foi possível confirmar o teu acesso neste momento. Verifica a tua ligação e tenta novamente.'
+        );
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [authorizedData, checkClientFirestoreAccess, ebookId, firebaseUser, isAdmin, isEmailVerified]
+  );
 
   useEffect(() => {
     if (!authLoading) {
-      void verifyAccess();
+      void verifyAccess(true);
     }
-  }, [authLoading, verifyAccess]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, ebookId, firebaseUser?.uid, isEmailVerified, isAdmin]);
 
   // Protecção activa contra captura de ecrã, perda de foco e atalhos não autorizados
   useEffect(() => {
@@ -237,7 +315,7 @@ export function ReaderPage() {
           'O conteúdo foi ocultado automaticamente por privacidade e segurança quando saíste do separador.'
         );
       } else {
-        void verifyAccess();
+        void verifyAccess(false);
       }
     }
 
@@ -249,7 +327,7 @@ export function ReaderPage() {
 
     function handleFocus() {
       if (document.visibilityState === 'visible') {
-        void verifyAccess();
+        void verifyAccess(false);
       }
     }
 
@@ -435,6 +513,7 @@ export function ReaderPage() {
               preferFallback={authorizedData.preferFallback}
               fallbackEbook={authorizedData.fallbackEbook}
               isAdmin={isAdmin}
+              isAdminPreview={Boolean(authorizedData.isAdminPreview)}
               onAccessRevoked={(reason) => {
                 setAuthorizedData(null);
                 setDeniedMessage(reason);
@@ -451,6 +530,7 @@ export function ReaderPage() {
               preferFallback={authorizedData.preferFallback}
               fallbackEbook={authorizedData.fallbackEbook}
               isAdmin={isAdmin}
+              isAdminPreview={Boolean(authorizedData.isAdminPreview)}
               onAccessRevoked={(reason) => {
                 setAuthorizedData(null);
                 setDeniedMessage(reason);

@@ -9,6 +9,7 @@ import {
   subscribeUserActiveEntitlements,
   subscribeUserReadingProgress,
 } from '../lib/library';
+import { prefetchEbookDetail, prefetchReader } from '../lib/routePrefetch';
 import { Ebook, Entitlement, formatDateMZ, ReadingProgress } from '../types';
 
 interface LibraryItem {
@@ -235,6 +236,8 @@ export function LibraryPage() {
                   <div className="pt-2 border-t border-[#D6E1E9]/70 dark:border-[#243444] flex items-center gap-1.5">
                     <Link
                       to={`/ler/${ebook.id}`}
+                      onMouseEnter={prefetchReader}
+                      onPointerDown={prefetchReader}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <BookOpen size={14} />
@@ -242,6 +245,9 @@ export function LibraryPage() {
                     </Link>
                     <Link
                       to={`/ebook/${ebook.id}#avaliar`}
+                      state={{ ebook }}
+                      onMouseEnter={prefetchEbookDetail}
+                      onPointerDown={prefetchEbookDetail}
                       title="Avaliar e-book"
                       aria-label={`Avaliar ${ebook.title}`}
                       className="inline-flex items-center justify-center p-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] text-[#152635] dark:text-[#F1F5F9] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B]"

@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreError';
+import { getCachedOrders, setCachedOrders } from './localCache';
 import { generateOrderCode } from './whatsapp';
 import { Ebook, normalizePhoneMZ, Order } from '../types';
 
@@ -57,6 +58,11 @@ export function subscribeUserOrders(
   userId: string,
   onData: (orders: Order[]) => void
 ): () => void {
+  const cached = getCachedOrders(userId);
+  if (cached.length > 0) {
+    onData(cached);
+  }
+
   const q = query(collection(db, 'orders'), where('userId', '==', userId));
   return onSnapshot(
     q,
@@ -67,10 +73,12 @@ export function subscribeUserOrders(
           (a, b) =>
             new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         );
+      setCachedOrders(userId, list);
       onData(list);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'orders');
+      console.warn('A usar pedidos em cache local:', error.message);
+      onData(getCachedOrders(userId));
     }
   );
 }

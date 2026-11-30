@@ -29,6 +29,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     res.setHeader('Cache-Control', 'no-store, private');
     res.status(200).json({
       authorized: true,
+      isAdmin: ctx.isAdmin,
+      isAdminPreview: ctx.isAdminPreview,
       watermarkLabel: ctx.email,
       fileType: ctx.ebook.fileType,
       title: ctx.ebook.title,

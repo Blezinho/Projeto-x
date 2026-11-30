@@ -4,6 +4,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   authorizeReaderRequest,
   getEpubAssetForReader,
+  getFullBookForReader,
   getPdfInfoForReader,
   getPdfSinglePageBuffer,
   HttpError,
@@ -32,6 +33,26 @@ async function startServer() {
       const status = err instanceof HttpError ? err.status : 500;
       const message =
         err instanceof Error ? err.message : 'Erro ao verificar acesso.';
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // Transferência única do ficheiro autorizado para cache local protegido
+  app.get('/api/reader/book-file', async (req, res) => {
+    try {
+      const ebookId = String(req.query.ebookId || '');
+      const { data, contentType } = await getFullBookForReader(
+        req.headers.authorization,
+        ebookId
+      );
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(data);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erro ao transferir e-book.';
       res.status(status).json({ error: message });
     }
   });

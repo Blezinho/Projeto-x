@@ -1,10 +1,16 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  BookOpen,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Edit3,
   EyeOff,
   FileText,
+  Image as ImageIcon,
   Lock,
   Plus,
   Search,
@@ -25,6 +31,12 @@ import {
   uploadCoverWithFallback,
   uploadPrivateEbookFile,
 } from '../../lib/admin';
+import {
+  analyzeEpubFile,
+  analyzePdfFile,
+  extractTitleFromFilename,
+  renderTypographicCover,
+} from '../../lib/pdfMetadata';
 import {
   EBOOK_STATUS_META,
   Ebook,
@@ -57,25 +69,48 @@ export function AdminEbooksSection({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Form state
+  // Estado simplificado do formulário "Novo e-book"
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftEbookId, setDraftEbookId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [description, setDescription] = useState('');
-  const [niche, setNiche] = useState(niches[0] || 'Finanças Pessoais');
-  const [newNicheInput, setNewNicheInput] = useState('');
+  const [titleWasAutoFilled, setTitleWasAutoFilled] = useState(false);
   const [price, setPrice] = useState('450');
-  const [currency, setCurrency] = useState<'MZN'>(CURRENCY);
-  const [status, setStatus] = useState<EbookStatus>('draft');
-  const [coverUrl, setCoverUrl] = useState('');
-  const [coverPreview, setCoverPreview] = useState('');
-  const [coverProgress, setCoverProgress] = useState<number | null>(null);
   const [filePath, setFilePath] = useState('');
   const [fileType, setFileType] = useState<EbookFileType>('pdf');
+  const [hasSelectedFile, setHasSelectedFile] = useState(false);
+  const [selectedFileName, setSelectedFileName] = useState('');
+  const [selectedFileSizeMb, setSelectedFileSizeMb] = useState<string | null>(null);
+  const [pageCount, setPageCount] = useState<number | undefined>(undefined);
+  const [analyzingFile, setAnalyzingFile] = useState(false);
   const [fileProgress, setFileProgress] = useState<number | null>(null);
-  const [fileResultMsg, setFileResultMsg] = useState<string | null>(null);
+
+  const [coverUrl, setCoverUrl] = useState('');
+  const [coverPreview, setCoverPreview] = useState('');
+  const [autoCoverBlob, setAutoCoverBlob] = useState<Blob | null>(null);
+  const [hasCustomCover, setHasCustomCover] = useState(false);
+  const [coverSourceNote, setCoverSourceNote] = useState<string | null>(null);
+  const [coverProgress, setCoverProgress] = useState<number | null>(null);
+
+  // "Mais opções" (recolhido por defeito)
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
+  const [description, setDescription] = useState('');
+  const [author, setAuthor] = useState('');
+  const [niche, setNiche] = useState('Geral');
+  const [newNicheInput, setNewNicheInput] = useState('');
+  const [saveAsDraft, setSaveAsDraft] = useState(false);
+
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [savingEbook, setSavingEbook] = useState(false);
+  const [publishedResult, setPublishedResult] = useState<{
+    id: string;
+    title: string;
+    status: EbookStatus;
+  } | null>(null);
+
+  const availableNiches = useMemo(() => {
+    const set = new Set<string>(['Geral', ...niches]);
+    return Array.from(set);
+  }, [niches]);
 
   const filteredEbooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -93,40 +128,66 @@ export function AdminEbooksSection({
 
   function resetForm() {
     setEditingId(null);
+    setDraftEbookId(null);
     setTitle('');
-    setAuthor('');
-    setDescription('');
-    setNiche(niches[0] || 'Finanças Pessoais');
+    setTitleWasAutoFilled(false);
     setPrice('450');
-    setCurrency(CURRENCY);
-    setStatus('draft');
-    setCoverUrl('');
-    setCoverPreview('');
-    setCoverProgress(null);
     setFilePath('');
     setFileType('pdf');
+    setHasSelectedFile(false);
+    setSelectedFileName('');
+    setSelectedFileSizeMb(null);
+    setPageCount(undefined);
+    setAnalyzingFile(false);
     setFileProgress(null);
-    setFileResultMsg(null);
+
+    setCoverUrl('');
+    setCoverPreview('');
+    setAutoCoverBlob(null);
+    setHasCustomCover(false);
+    setCoverSourceNote(null);
+    setCoverProgress(null);
+
+    setMoreOptionsOpen(false);
+    setDescription('');
+    setAuthor('');
+    setNiche('Geral');
+    setNewNicheInput('');
+    setSaveAsDraft(false);
+
     setStorageWarning(null);
+    setPublishedResult(null);
   }
 
   function startEditEbook(book: Ebook) {
     setEditingId(book.id);
+    setDraftEbookId(book.id);
     setTitle(book.title);
-    setAuthor(book.author);
-    setDescription(book.description);
-    setNiche(book.niche);
+    setTitleWasAutoFilled(false);
     setPrice(String(book.price));
-    setCurrency(book.currency);
-    setStatus(book.status);
-    setCoverUrl(book.coverUrl);
-    setCoverPreview(book.coverUrl);
     setFilePath(book.filePath);
     setFileType(book.fileType);
-    setFileResultMsg(
-      `Ficheiro actual: ${book.filePath} (${book.fileType.toUpperCase()})`
-    );
+    setHasSelectedFile(Boolean(book.filePath));
+    setSelectedFileName(book.filePath.split('/').pop() || book.title);
+    setSelectedFileSizeMb(null);
+    setPageCount(book.pageCount);
+    setFileProgress(100);
+
+    setCoverUrl(book.coverUrl);
+    setCoverPreview(book.coverUrl);
+    setAutoCoverBlob(null);
+    setHasCustomCover(Boolean(book.coverUrl));
+    setCoverSourceNote(book.coverUrl ? 'Capa actual carregada' : null);
+    setCoverProgress(null);
+
+    setDescription(book.description);
+    setAuthor(book.author);
+    setNiche(book.niche || 'Geral');
+    setSaveAsDraft(book.status === 'draft');
+    setMoreOptionsOpen(false);
     setStorageWarning(null);
+    setPublishedResult(null);
+
     onSwitchMode('ebooks-new');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -142,7 +203,7 @@ export function AdminEbooksSection({
   async function handleCoverUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       onFeedback({
         type: 'error',
         text: 'Formato de capa inválido. Usa apenas imagens JPG ou PNG.',
@@ -154,9 +215,17 @@ export function AdminEbooksSection({
     previewReader.onload = () => setCoverPreview(String(previewReader.result));
     previewReader.readAsDataURL(file);
 
-    const targetId = editingId || slugifyEbookId(title || 'capa');
-    setCoverProgress(5);
-    const res = await uploadCoverWithFallback(targetId, file, setCoverProgress);
+    const targetId = editingId || draftEbookId || slugifyEbookId(title || 'capa');
+    if (!editingId && !draftEbookId) {
+      setDraftEbookId(targetId);
+    }
+
+    setHasCustomCover(true);
+    setAutoCoverBlob(null);
+    setCoverSourceNote('Capa personalizada carregada');
+    setCoverProgress(10);
+
+    const res = await uploadCoverWithFallback(targetId, file, setCoverProgress, file.name);
     setCoverUrl(res.coverUrl);
     setCoverPreview(res.coverUrl);
     setCoverProgress(100);
@@ -171,36 +240,91 @@ export function AdminEbooksSection({
   async function handleEbookFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setFileResultMsg(null);
+
+    const lower = file.name.toLowerCase();
+    const detectedType: EbookFileType | null = lower.endsWith('.pdf')
+      ? 'pdf'
+      : lower.endsWith('.epub')
+        ? 'epub'
+        : null;
+
+    if (!detectedType) {
+      onFeedback({
+        type: 'error',
+        text: 'Formato inválido. Carrega apenas ficheiros PDF ou EPUB.',
+      });
+      return;
+    }
+    if (file.size > 100 * 1024 * 1024) {
+      onFeedback({
+        type: 'error',
+        text: 'O ficheiro excede o limite máximo de 100 MB.',
+      });
+      return;
+    }
+
+    setPublishedResult(null);
     setStorageWarning(null);
-    const targetId = editingId || slugifyEbookId(title || file.name);
+    setHasSelectedFile(true);
+    setSelectedFileName(file.name);
+    setSelectedFileSizeMb((file.size / (1024 * 1024)).toFixed(2));
+    setFileType(detectedType);
+
+    // Preenche título automaticamente a partir do nome do ficheiro (editável)
+    const derivedTitle = extractTitleFromFilename(file.name);
+    const effectiveTitle = !title.trim() || titleWasAutoFilled ? derivedTitle : title.trim();
+    if (!title.trim() || titleWasAutoFilled) {
+      setTitle(derivedTitle);
+      setTitleWasAutoFilled(true);
+    }
+
+    const targetId = editingId || draftEbookId || slugifyEbookId(effectiveTitle || file.name);
+    if (!editingId && !draftEbookId) {
+      setDraftEbookId(targetId);
+    }
+
+    // Inicia leitura automática de páginas e capa (página 1 do PDF) em paralelo com o envio privado
+    setAnalyzingFile(true);
     setFileProgress(5);
 
+    const analyzePromise = (
+      detectedType === 'pdf'
+        ? analyzePdfFile(file)
+        : analyzeEpubFile(file, effectiveTitle)
+    )
+      .then((meta) => {
+        if (meta.pageCount) {
+          setPageCount(meta.pageCount);
+        }
+        if (!hasCustomCover && meta.coverDataUrl && meta.coverBlob) {
+          setCoverPreview(meta.coverDataUrl);
+          setAutoCoverBlob(meta.coverBlob);
+          setCoverUrl('');
+          setCoverSourceNote(
+            detectedType === 'pdf'
+              ? 'Gerada automaticamente da 1.ª página do PDF'
+              : 'Capa extraída/gerada do EPUB'
+          );
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setAnalyzingFile(false));
+
     try {
-      const res = await uploadPrivateEbookFile(targetId, file, setFileProgress);
+      const uploadPromise = uploadPrivateEbookFile(targetId, file, setFileProgress);
+      const [res] = await Promise.all([uploadPromise, analyzePromise]);
       setFilePath(res.filePath);
       setFileType(res.fileType);
+      setFileProgress(100);
 
-      if (res.storageUploaded) {
-        setFileResultMsg(
-          `Ficheiro ${res.fileType.toUpperCase()} validado (${(
-            file.size /
-            (1024 * 1024)
-          ).toFixed(2)} MB) e guardado em armazenamento privado: ${res.filePath}`
-        );
-      } else {
-        setFileResultMsg(
-          `Ficheiro ${res.fileType.toUpperCase()} validado localmente (${(
-            file.size /
-            (1024 * 1024)
-          ).toFixed(2)} MB). Caminho privado atribuído: ${res.filePath}`
-        );
+      if (!res.storageUploaded && res.storageWarning) {
         setStorageWarning(
-          `Não foi possível enviar o ficheiro para o Firebase Storage (${res.storageWarning}).`
+          `Ficheiro validado localmente (${res.storageWarning}).`
         );
       }
     } catch (err) {
       setFileProgress(null);
+      setHasSelectedFile(false);
       onFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Erro ao validar ficheiro.',
@@ -211,53 +335,106 @@ export function AdminEbooksSection({
   async function handleSaveEbook(e: React.FormEvent) {
     e.preventDefault();
 
-    const parsedPrice = Number(price);
-    if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
-      onFeedback({ type: 'error', text: 'Indica um preço válido em MZN.' });
-      return;
-    }
-    if (description.trim().length < 10) {
+    const cleanTitle = title.trim();
+    if (cleanTitle.length < 2) {
       onFeedback({
         type: 'error',
-        text: 'A descrição deve ter pelo menos 10 caracteres.',
+        text: 'Indica o título do e-book (pelo menos 2 caracteres).',
       });
       return;
     }
 
-    const idToUse = editingId || slugifyEbookId(title);
+    const parsedPrice = Number(price);
+    if (price === '' || Number.isNaN(parsedPrice) || parsedPrice < 0) {
+      onFeedback({ type: 'error', text: 'Indica um preço válido em MZN.' });
+      return;
+    }
+
+    if (!editingId && !filePath.trim()) {
+      onFeedback({
+        type: 'error',
+        text: 'Escolhe primeiro o ficheiro PDF ou EPUB do e-book.',
+      });
+      return;
+    }
+
+    const idToUse = editingId || draftEbookId || slugifyEbookId(cleanTitle);
     const existing = editingId
       ? ebooks.find((b) => b.id === editingId)
       : undefined;
 
-    const payload: Omit<Ebook, 'id'> = {
-      sellerId: existing?.sellerId || sellerUid || 'pagefy-admin',
-      title: title.trim(),
-      author: author.trim(),
-      description: description.trim(),
-      niche: niche.trim(),
-      price: parsedPrice,
-      currency,
-      coverUrl: coverUrl.trim(),
-      filePath: filePath.trim() || `ebooks_files/${idToUse}/conteudo.${fileType}`,
-      fileType,
-      status,
-      salesCount: existing?.salesCount ?? 0,
-      ratingAvg: existing?.ratingAvg ?? 0,
-      ratingCount: existing?.ratingCount ?? 0,
-      createdAt: existing?.createdAt ?? new Date().toISOString(),
-    };
-
     setSavingEbook(true);
     try {
+      let finalCoverUrl = coverUrl.trim();
+
+      if (!finalCoverUrl) {
+        let blobToUpload = autoCoverBlob;
+        if (!blobToUpload) {
+          const generated = await renderTypographicCover(cleanTitle);
+          blobToUpload = generated.coverBlob;
+          setCoverPreview(generated.coverDataUrl);
+        }
+        setCoverProgress(25);
+        const uploadedCover = await uploadCoverWithFallback(
+          idToUse,
+          blobToUpload,
+          setCoverProgress,
+          'capa_auto.jpg'
+        );
+        finalCoverUrl = uploadedCover.coverUrl;
+        setCoverUrl(finalCoverUrl);
+        setCoverProgress(100);
+      }
+
+      const finalAuthor = author.trim().length >= 2 ? author.trim() : 'Pagefy';
+      const finalNiche = niche.trim().length >= 2 ? niche.trim() : 'Geral';
+      const rawDesc = description.trim();
+      const finalDescription =
+        rawDesc.length >= 10
+          ? rawDesc
+          : `Edição digital de "${cleanTitle}" disponível para leitura imediata na Pagefy.`;
+
+      const targetStatus: EbookStatus = saveAsDraft
+        ? 'draft'
+        : existing?.status === 'unlisted' && editingId
+          ? 'unlisted'
+          : 'published';
+
+      const payload: Omit<Ebook, 'id'> = {
+        sellerId: existing?.sellerId || sellerUid || 'pagefy-admin',
+        title: cleanTitle,
+        author: finalAuthor,
+        description: finalDescription,
+        niche: finalNiche,
+        price: parsedPrice,
+        currency: CURRENCY,
+        coverUrl: finalCoverUrl,
+        filePath: filePath.trim() || `ebooks_files/${idToUse}/conteudo.${fileType}`,
+        fileType,
+        status: targetStatus,
+        salesCount: existing?.salesCount ?? 0,
+        ratingAvg: existing?.ratingAvg ?? 0,
+        ratingCount: existing?.ratingCount ?? 0,
+        pageCount: pageCount ?? existing?.pageCount,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+
       await saveEbook(idToUse, payload, Boolean(editingId));
+
+      setPublishedResult({
+        id: idToUse,
+        title: cleanTitle,
+        status: targetStatus,
+      });
+
       onFeedback({
         type: 'success',
         text: editingId
           ? 'E-book actualizado com sucesso.'
-          : 'E-book criado e guardado no Firestore.',
+          : targetStatus === 'draft'
+            ? 'Rascunho guardado com sucesso.'
+            : 'E-book publicado na montra Pagefy!',
       });
-      resetForm();
-      onSwitchMode('ebooks-list');
     } catch (err) {
       onFeedback({
         type: 'error',
@@ -273,22 +450,26 @@ export function AdminEbooksSection({
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(ebookId);
-      setTimeout(() => setCopiedId(null), 2000);
+      setTimeout(() => setCopiedId(null), 2200);
     } catch {
       // Silencioso
     }
   }
 
   if (mode === 'ebooks-new') {
+    const publishedSaleUrl = publishedResult
+      ? `${window.location.origin}/v/${publishedResult.id}`
+      : '';
+
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="max-w-2xl mx-auto space-y-5">
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">
               {editingId ? 'Editar e-book' : 'Novo e-book'}
             </h1>
-            <p className="text-sm text-[#526575] dark:text-[#94A3B8] mt-1">
-              Carrega a capa 2:3, define o preço em MZN e associa o ficheiro PDF ou EPUB privado.
+            <p className="text-xs sm:text-sm text-[#526575] dark:text-[#94A3B8] mt-0.5">
+              Carrega o ficheiro, confirma o título e preço, e publica num toque.
             </p>
           </div>
           <button
@@ -297,293 +478,392 @@ export function AdminEbooksSection({
               resetForm();
               onSwitchMode('ebooks-list');
             }}
-            className="px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] hover:border-[#25A7E0] cursor-pointer self-start sm:self-auto"
+            className="px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] text-xs sm:text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] hover:border-[#25A7E0] cursor-pointer shrink-0"
           >
-            Voltar à lista
+            Ver todos
           </button>
         </div>
 
-        <form
-          onSubmit={handleSaveEbook}
-          className="rounded-[22px] bg-white dark:bg-[#16222E] border border-[#D6E1E9] dark:border-[#243444] shadow-sm p-6 space-y-6"
-        >
-          {storageWarning && (
-            <div className="p-4 rounded-2xl bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs text-[#8A5700] dark:text-[#FCD34D] leading-relaxed">
-              <strong>Nota sobre Firebase Storage:</strong> {storageWarning}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                    Título do e-book
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={160}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Ex.: Guia Prático de Finanças"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                    Autor
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={120}
-                    value={author}
-                    onChange={(e) => setAuthor(e.target.value)}
-                    placeholder="Ex.: Mateus Chissano"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
-                  />
-                </div>
+        {/* Cartão de confirmação após publicar com botão Copiar link de venda */}
+        {publishedResult ? (
+          <div className="rounded-[22px] bg-white dark:bg-[#16222E] border border-[#B8DEC6] dark:border-[#217346] shadow-sm p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#EBF7F0] dark:bg-[#122D1E] flex items-center justify-center shrink-0">
+                <CheckCircle2 size={24} className="text-[#217346] dark:text-[#4ADE80]" />
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                  Descrição
-                </label>
-                <textarea
-                  required
-                  minLength={10}
-                  maxLength={4000}
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Descreve o que o leitor vai aprender neste e-book..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                    Nicho
-                  </label>
-                  <select
-                    value={niche}
-                    onChange={(e) => setNiche(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
-                  >
-                    {niches.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="mt-2 flex gap-1.5">
-                    <input
-                      type="text"
-                      value={newNicheInput}
-                      onChange={(e) => setNewNicheInput(e.target.value)}
-                      placeholder="Novo nicho..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#0D1720] text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddCustomNiche}
-                      className="px-3 py-1.5 rounded-xl bg-[#EAF7FD] dark:bg-[#006C98]/25 text-[#006C98] dark:text-[#66C7F0] text-xs font-semibold cursor-pointer shrink-0"
-                    >
-                      Adicionar
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                    Preço ({currency})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#006C98]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9] mb-1.5">
-                    Estado na montra
-                  </label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as EbookStatus)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
-                  >
-                    <option value="draft">Rascunho</option>
-                    <option value="published">Publicado</option>
-                    <option value="unlisted">Retirado da montra</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#F5F8FB] dark:bg-[#0D1720] border border-[#D6E1E9] dark:border-[#243444] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] inline-flex items-center gap-1.5">
-                      <Lock size={14} color="#25A7E0" />
-                      Ficheiro do e-book (PDF ou EPUB — armazenamento privado)
-                    </p>
-                    <p className="text-xs text-[#526575] dark:text-[#94A3B8] mt-0.5">
-                      Guardado sem URL público. Entregue apenas a contas com acesso activo.
-                    </p>
-                  </div>
-                  <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold cursor-pointer">
-                    <Upload size={14} />
-                    Carregar PDF / EPUB
-                    <input
-                      type="file"
-                      accept=".pdf,.epub,application/pdf,application/epub+zip"
-                      onChange={handleEbookFileUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
-                {fileProgress !== null && (
-                  <div className="space-y-1">
-                    <div className="h-2 rounded-full bg-[#D6E1E9] dark:bg-[#243444] overflow-hidden">
-                      <div
-                        className="h-full bg-[#25A7E0] transition-all"
-                        style={{ width: `${fileProgress}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-[#526575] dark:text-[#94A3B8] tabular-nums">
-                      Progresso do envio: {fileProgress}%
-                    </p>
-                  </div>
-                )}
-
-                {fileResultMsg && (
-                  <p className="text-xs text-[#217346] dark:text-[#4ADE80] font-medium break-all">
-                    {fileResultMsg}
-                  </p>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-[#526575] dark:text-[#94A3B8] mb-1">
-                      Caminho privado do ficheiro
-                    </label>
-                    <input
-                      type="text"
-                      value={filePath}
-                      onChange={(e) => setFilePath(e.target.value)}
-                      placeholder="ebooks_files/meu-ebook/ficheiro.pdf"
-                      className="w-full px-3 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#526575] dark:text-[#94A3B8] mb-1">
-                      Formato
-                    </label>
-                    <select
-                      value={fileType}
-                      onChange={(e) => setFileType(e.target.value as EbookFileType)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] text-xs"
-                    >
-                      <option value="pdf">PDF</option>
-                      <option value="epub">EPUB</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 space-y-3">
-              <label className="block text-sm font-medium text-[#152635] dark:text-[#F1F5F9]">
-                Capa do e-book
-              </label>
-              <p className="text-xs text-[#006C98] dark:text-[#66C7F0] bg-[#EAF7FD] dark:bg-[#006C98]/20 border border-[#25A7E0]/30 rounded-xl px-3 py-2">
-                Dimensão recomendada: 1.600 × 2.400 px, proporção 2:3 (JPG ou PNG)
-              </p>
-
-              <div className="w-44 aspect-[2/3] rounded-2xl border border-[#D6E1E9] dark:border-[#243444] bg-[#F5F8FB] dark:bg-[#0D1720] overflow-hidden flex items-center justify-center">
-                {coverPreview ? (
-                  <img
-                    src={coverPreview}
-                    alt="Pré-visualização da capa"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="text-center p-4 text-xs text-[#526575] dark:text-[#94A3B8]">
-                    <FileText size={24} className="mx-auto mb-2 opacity-60" />
-                    Sem capa seleccionada
-                  </div>
-                )}
-              </div>
-
-              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#0D1720] hover:bg-[#F5F8FB] text-xs font-semibold cursor-pointer">
-                <Upload size={14} />
-                Carregar JPG ou PNG
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  onChange={handleCoverUpload}
-                  className="hidden"
-                />
-              </label>
-
-              {coverProgress !== null && coverProgress < 100 && (
-                <p className="text-xs text-[#526575] dark:text-[#94A3B8]">
-                  A carregar capa: {coverProgress}%
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#217346] dark:text-[#4ADE80]">
+                  {publishedResult.status === 'published'
+                    ? 'E-book publicado'
+                    : 'Rascunho guardado'}
                 </p>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-[#526575] dark:text-[#94A3B8] mb-1">
-                  Ou URL público da capa
-                </label>
-                <input
-                  type="text"
-                  value={coverUrl}
-                  onChange={(e) => {
-                    setCoverUrl(e.target.value);
-                    setCoverPreview(e.target.value);
-                  }}
-                  placeholder="https://... ou /src/assets/..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#0D1720] text-xs"
-                />
+                <h2 className="text-lg font-bold text-[#152635] dark:text-[#F1F5F9] truncate">
+                  {publishedResult.title}
+                </h2>
               </div>
             </div>
-          </div>
 
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={savingEbook}
-              className="px-6 py-2.5 rounded-full bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
-            >
-              {savingEbook
-                ? 'A guardar...'
-                : editingId
-                  ? 'Guardar alterações'
-                  : status === 'draft'
-                    ? 'Guardar rascunho'
-                    : 'Guardar e publicar'}
-            </button>
-            {editingId && (
+            <div className="p-4 rounded-2xl bg-[#F5F8FB] dark:bg-[#0D1720] border border-[#D6E1E9] dark:border-[#243444] space-y-3">
+              <p className="text-xs font-semibold text-[#526575] dark:text-[#94A3B8]">
+                Link de venda directo para partilhar no WhatsApp:
+              </p>
+              <p className="text-xs sm:text-sm font-mono text-[#152635] dark:text-[#F1F5F9] break-all">
+                {publishedSaleUrl}
+              </p>
+              <button
+                type="button"
+                onClick={() => copySaleLink(publishedResult.id)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold cursor-pointer"
+              >
+                {copiedId === publishedResult.id ? (
+                  <Check size={16} />
+                ) : (
+                  <Copy size={16} />
+                )}
+                {copiedId === publishedResult.id
+                  ? 'Link copiado!'
+                  : 'Copiar link de venda'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Link
+                to={`/ler/${publishedResult.id}`}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#D6E1E9] dark:border-[#243444] text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B]"
+              >
+                <BookOpen size={15} />
+                Pré-visualizar
+              </Link>
               <button
                 type="button"
                 onClick={resetForm}
-                className="px-5 py-2.5 rounded-full border border-[#D6E1E9] dark:border-[#243444] text-sm font-semibold text-[#526575] dark:text-[#CBD5E1] cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#EAF7FD] dark:bg-[#006C98]/25 text-[#006C98] dark:text-[#66C7F0] text-sm font-semibold cursor-pointer"
               >
-                Limpar formulário
+                <Plus size={15} />
+                Criar outro e-book
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  onSwitchMode('ebooks-list');
+                }}
+                className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-[#D6E1E9] dark:border-[#243444] text-sm font-semibold text-[#526575] dark:text-[#CBD5E1] cursor-pointer"
+              >
+                Ver todos os e-books
+              </button>
+            </div>
           </div>
-        </form>
+        ) : (
+          <form
+            onSubmit={handleSaveEbook}
+            className="rounded-[22px] bg-white dark:bg-[#16222E] border border-[#D6E1E9] dark:border-[#243444] shadow-sm p-4 sm:p-6 space-y-5"
+          >
+            {storageWarning && (
+              <div className="p-3.5 rounded-2xl bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs text-[#8A5700] dark:text-[#FCD34D] leading-relaxed">
+                {storageWarning}
+              </div>
+            )}
+
+            {/* 1. Ficheiro do e-book (PDF ou EPUB) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-semibold text-[#152635] dark:text-[#F1F5F9]">
+                  1. Ficheiro do e-book (PDF ou EPUB) *
+                </label>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#526575] dark:text-[#94A3B8]">
+                  <Lock size={12} color="#25A7E0" />
+                  Privado
+                </span>
+              </div>
+
+              <label className="block rounded-2xl border-2 border-dashed border-[#B7CBD9] dark:border-[#33485C] bg-[#F5F8FB] dark:bg-[#0D1720] hover:border-[#006C98] p-4 sm:p-5 text-center cursor-pointer transition-colors">
+                <input
+                  type="file"
+                  accept=".pdf,.epub,application/pdf,application/epub+zip"
+                  onChange={handleEbookFileUpload}
+                  className="hidden"
+                />
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[#EAF7FD] dark:bg-[#006C98]/25 flex items-center justify-center shrink-0">
+                    <Upload size={20} color="#006C98" />
+                  </div>
+                  <div className="text-center sm:text-left min-w-0">
+                    <p className="text-sm font-bold text-[#006C98] dark:text-[#66C7F0] truncate">
+                      {hasSelectedFile
+                        ? selectedFileName
+                        : 'Tocar para escolher ficheiro PDF ou EPUB'}
+                    </p>
+                    <p className="text-xs text-[#526575] dark:text-[#94A3B8] mt-0.5">
+                      {analyzingFile
+                        ? 'A detectar título, páginas e capa...'
+                        : hasSelectedFile
+                          ? [
+                              fileType.toUpperCase(),
+                              pageCount ? `${pageCount} páginas` : null,
+                              selectedFileSizeMb ? `${selectedFileSizeMb} MB` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')
+                          : 'Preenche o título, conta as páginas e gera a capa automaticamente'}
+                    </p>
+                  </div>
+                </div>
+              </label>
+
+              {fileProgress !== null && (
+                <div className="space-y-1">
+                  <div className="h-2 rounded-full bg-[#D6E1E9] dark:bg-[#243444] overflow-hidden">
+                    <div
+                      className="h-full bg-[#25A7E0] transition-all duration-200"
+                      style={{ width: `${fileProgress}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[#526575] dark:text-[#94A3B8] tabular-nums">
+                    <span>
+                      {fileProgress < 100
+                        ? 'A enviar ficheiro privado...'
+                        : 'Ficheiro pronto no cofre privado'}
+                    </span>
+                    <span>{fileProgress}%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Título & 3. Preço em MZN */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="ebook-title"
+                  className="block text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] mb-1.5"
+                >
+                  2. Título *
+                </label>
+                <input
+                  id="ebook-title"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setTitleWasAutoFilled(false);
+                  }}
+                  placeholder="Ex.: Guia Prático de Finanças"
+                  className="w-full px-4 py-3 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-base sm:text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ebook-price"
+                  className="block text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] mb-1.5"
+                >
+                  3. Preço em {CURRENCY} *
+                </label>
+                <input
+                  id="ebook-price"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  required
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  className="w-full px-4 py-3 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-base sm:text-sm text-[#152635] dark:text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#006C98]"
+                />
+              </div>
+            </div>
+
+            {/* 4. Capa (automática da 1.ª página do PDF ou enviada manualmente) */}
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-[#152635] dark:text-[#F1F5F9]">
+                4. Capa *
+              </label>
+
+              <div className="p-3.5 rounded-2xl bg-[#F5F8FB] dark:bg-[#0D1720] border border-[#D6E1E9] dark:border-[#243444] flex items-center gap-4">
+                <div className="w-20 sm:w-24 aspect-[2/3] rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] overflow-hidden flex items-center justify-center shrink-0">
+                  {coverPreview ? (
+                    <img
+                      src={coverPreview}
+                      alt="Pré-visualização da capa"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <FileText size={22} className="text-[#798B99]" />
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-2">
+                  <p className="text-xs text-[#526575] dark:text-[#94A3B8] leading-snug">
+                    {coverSourceNote ||
+                      'Se não enviares imagem, geramos a capa automaticamente a partir da 1.ª página do PDF.'}
+                  </p>
+
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:border-[#006C98] text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] cursor-pointer">
+                    <ImageIcon size={14} color="#006C98" />
+                    {coverPreview ? 'Trocar imagem (JPG/PNG)' : 'Enviar capa (JPG/PNG)'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      onChange={handleCoverUpload}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {coverProgress !== null && coverProgress < 100 && (
+                    <p className="text-[11px] text-[#006C98] tabular-nums">
+                      A guardar capa: {coverProgress}%
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Bloco recolhido: Mais opções (fechado por defeito) */}
+            <div className="rounded-2xl border border-[#D6E1E9] dark:border-[#243444] overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={moreOptionsOpen}
+                onClick={() => setMoreOptionsOpen((v) => !v)}
+                className="w-full px-4 py-3.5 bg-[#F5F8FB] dark:bg-[#0D1720] flex items-center justify-between gap-3 text-left cursor-pointer"
+              >
+                <div>
+                  <span className="text-sm font-semibold text-[#152635] dark:text-[#F1F5F9]">
+                    Mais opções
+                  </span>
+                  <span className="block text-xs text-[#526575] dark:text-[#94A3B8]">
+                    Descrição, autor, nicho e rascunho (opcionais)
+                  </span>
+                </div>
+                {moreOptionsOpen ? (
+                  <ChevronUp size={18} className="text-[#526575] shrink-0" />
+                ) : (
+                  <ChevronDown size={18} className="text-[#526575] shrink-0" />
+                )}
+              </button>
+
+              {moreOptionsOpen && (
+                <div className="p-4 space-y-4 bg-white dark:bg-[#16222E] border-t border-[#D6E1E9] dark:border-[#243444]">
+                  <div>
+                    <label
+                      htmlFor="ebook-desc"
+                      className="block text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] mb-1.5"
+                    >
+                      Descrição (opcional)
+                    </label>
+                    <textarea
+                      id="ebook-desc"
+                      rows={3}
+                      maxLength={4000}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Resumo breve do conteúdo (se vazio, geramos um texto padrão)."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="ebook-author"
+                        className="block text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] mb-1.5"
+                      >
+                        Autor (opcional)
+                      </label>
+                      <input
+                        id="ebook-author"
+                        type="text"
+                        maxLength={120}
+                        value={author}
+                        onChange={(e) => setAuthor(e.target.value)}
+                        placeholder="Pagefy"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="ebook-niche"
+                        className="block text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] mb-1.5"
+                      >
+                        Nicho (opcional)
+                      </label>
+                      <select
+                        id="ebook-niche"
+                        value={niche}
+                        onChange={(e) => setNiche(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#798B99] dark:border-[#33485C] bg-white dark:bg-[#0D1720] text-sm text-[#152635] dark:text-[#F1F5F9] focus:outline-none focus:border-[#006C98]"
+                      >
+                        {availableNiches.map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="mt-2 flex gap-1.5">
+                        <input
+                          type="text"
+                          value={newNicheInput}
+                          onChange={(e) => setNewNicheInput(e.target.value)}
+                          placeholder="Novo nicho..."
+                          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#0D1720] text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomNiche}
+                          className="px-3 py-2 rounded-xl bg-[#EAF7FD] dark:bg-[#006C98]/25 text-[#006C98] dark:text-[#66C7F0] text-xs font-semibold cursor-pointer shrink-0"
+                        >
+                          Adicionar
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={saveAsDraft}
+                      onChange={(e) => setSaveAsDraft(e.target.checked)}
+                      className="w-4 h-4 accent-[#006C98] rounded"
+                    />
+                    <span className="text-xs sm:text-sm font-medium text-[#152635] dark:text-[#F1F5F9]">
+                      Guardar como rascunho (não publicar já na montra)
+                    </span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Botão principal */}
+            <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-3">
+              <button
+                type="submit"
+                disabled={savingEbook || analyzingFile}
+                className="w-full sm:w-auto px-7 py-3.5 rounded-full bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition-colors"
+              >
+                {savingEbook
+                  ? 'A publicar...'
+                  : editingId
+                    ? 'Guardar alterações'
+                    : saveAsDraft
+                      ? 'Guardar rascunho'
+                      : 'Publicar e-book'}
+              </button>
+
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="w-full sm:w-auto px-5 py-3 rounded-full border border-[#D6E1E9] dark:border-[#243444] text-sm font-semibold text-[#526575] dark:text-[#CBD5E1] cursor-pointer"
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+          </form>
+        )}
       </div>
     );
   }
@@ -597,7 +877,7 @@ export function AdminEbooksSection({
             Todos os e-books
           </h1>
           <p className="text-sm text-[#526575] dark:text-[#94A3B8] mt-1">
-            Gere títulos, links de venda directos (/v/...) e visibilidade na montra.
+            Gere títulos, links de venda directos (/v/...) e pré-visualização no leitor.
           </p>
         </div>
 
@@ -667,7 +947,7 @@ export function AdminEbooksSection({
         </div>
       </div>
 
-      {/* Pesquisa e filtros em pílula */}
+      {/* Pesquisa e filtros */}
       <div className="rounded-[20px] bg-white dark:bg-[#16222E] border border-[#D6E1E9]/80 dark:border-[#243444] shadow-sm p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
           <Search
@@ -754,6 +1034,7 @@ export function AdminEbooksSection({
                               </p>
                               <p className="text-xs text-[#526575] dark:text-[#94A3B8] truncate">
                                 {book.author}
+                                {book.pageCount ? ` · ${book.pageCount} pág.` : ''}
                               </p>
                             </div>
                           </div>
@@ -777,6 +1058,13 @@ export function AdminEbooksSection({
                         </td>
                         <td className="py-4 px-5">
                           <div className="flex items-center justify-end gap-2">
+                            <Link
+                              to={`/ler/${book.id}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/25 text-xs font-semibold text-[#006C98] dark:text-[#66C7F0]"
+                            >
+                              <BookOpen size={13} />
+                              Pré-visualizar
+                            </Link>
                             <button
                               type="button"
                               onClick={() => copySaleLink(book.id)}
@@ -879,6 +1167,7 @@ export function AdminEbooksSection({
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-xs font-semibold" style={{ color: meta.color }}>
                         {meta.label} · {book.fileType.toUpperCase()}
+                        {book.pageCount ? ` · ${book.pageCount} pág.` : ''}
                       </p>
                       <p className="text-base font-bold text-[#152635] dark:text-[#F1F5F9]">
                         {book.title}
@@ -893,6 +1182,13 @@ export function AdminEbooksSection({
                   </div>
 
                   <div className="pt-3 border-t border-[#D6E1E9]/70 dark:border-[#243444] flex flex-wrap gap-2">
+                    <Link
+                      to={`/ler/${book.id}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/25 text-xs font-semibold text-[#006C98] dark:text-[#66C7F0]"
+                    >
+                      <BookOpen size={13} />
+                      Pré-visualizar
+                    </Link>
                     <button
                       type="button"
                       onClick={() => copySaleLink(book.id)}

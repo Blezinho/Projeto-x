@@ -71,7 +71,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'sellerId', 'title', 'author', 'description', 'niche', 'price', 'currency',
           'coverUrl', 'filePath', 'fileType', 'status',
-          'salesCount', 'ratingAvg', 'ratingCount', 'createdAt'
+          'salesCount', 'ratingAvg', 'ratingCount', 'pageCount', 'createdAt'
         ])
         && (!('sellerId' in data) || (data.sellerId is string && data.sellerId.size() <= 128))
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
@@ -87,6 +87,7 @@ service cloud.firestore {
         && data.salesCount is number && data.salesCount >= 0
         && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
         && data.ratingCount is number && data.ratingCount >= 0
+        && (!('pageCount' in data) || (data.pageCount is number && data.pageCount >= 1 && data.pageCount <= 50000))
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
@@ -347,7 +348,7 @@ service cloud.firestore {
         && isValidReadingProgress(incoming())
         && incoming().userId == request.auth.uid
         && progressId == request.auth.uid + '_' + incoming().ebookId
-        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+        && (hasActiveEntitlement(request.auth.uid, incoming().ebookId) || isAdmin());
       allow update: if isValidId(progressId)
         && isEmailVerified()
         && isValidReadingProgress(incoming())
@@ -355,8 +356,8 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().ebookId == existing().ebookId
         && incoming().diff(existing()).affectedKeys().hasOnly(['position', 'percent', 'updatedAt'])
-        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
-      allow delete: if isValidId(progressId) && isEmailVerified() && existing().userId == request.auth.uid;
+        && (hasActiveEntitlement(request.auth.uid, incoming().ebookId) || isAdmin());
+      allow delete: if isValidId(progressId) && isEmailVerified() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /bookmarks/{bookmarkId} {
@@ -366,7 +367,7 @@ service cloud.firestore {
         && isEmailVerified()
         && isValidBookmark(incoming())
         && incoming().userId == request.auth.uid
-        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
+        && (hasActiveEntitlement(request.auth.uid, incoming().ebookId) || isAdmin());
       allow update: if isValidId(bookmarkId)
         && isEmailVerified()
         && isValidBookmark(incoming())
@@ -375,8 +376,8 @@ service cloud.firestore {
         && incoming().ebookId == existing().ebookId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'position'])
-        && hasActiveEntitlement(request.auth.uid, incoming().ebookId);
-      allow delete: if isValidId(bookmarkId) && isEmailVerified() && existing().userId == request.auth.uid;
+        && (hasActiveEntitlement(request.auth.uid, incoming().ebookId) || isAdmin());
+      allow delete: if isValidId(bookmarkId) && isEmailVerified() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /reviews/{reviewId} {

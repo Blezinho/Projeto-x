@@ -17,6 +17,7 @@ import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { ACTIVATION_LINK_HOURS, GUARANTEE_DAYS } from '../config';
 import { db, storage } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreError';
+import { saveBookBinaryToCache } from './localCache';
 import { generateOrderCode } from './whatsapp';
 import {
   ActivationTokenDoc,
@@ -65,7 +66,7 @@ export function addDaysIso(isoDate: string, days: number): string {
   return d.toISOString();
 }
 
-export async function compressCoverToDataUrl(file: File): Promise<string> {
+export async function compressCoverToDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const reader = new FileReader();
@@ -99,19 +100,23 @@ export async function compressCoverToDataUrl(file: File): Promise<string> {
 
 export async function uploadCoverWithFallback(
   ebookId: string,
-  file: File,
-  onProgress?: (pct: number) => void
+  file: Blob,
+  onProgress?: (pct: number) => void,
+  fileNameHint?: string
 ): Promise<{ coverUrl: string; usedFallback: boolean; storageError?: string }> {
-  const ext = file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+  const hint = fileNameHint || (file instanceof File ? file.name : 'capa.jpg');
+  const ext = hint.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+  const contentType =
+    file.type || (ext === 'png' ? 'image/png' : 'image/jpeg');
   const storageRef = ref(storage, `covers/${ebookId}/${Date.now()}_capa.${ext}`);
 
   try {
     const url = await new Promise<string>((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
+      const task = uploadBytesResumable(storageRef, file, { contentType });
       const timeout = setTimeout(() => {
         task.cancel();
         reject(new Error('Tempo limite excedido ao contactar o Firebase Storage.'));
-      }, 15000);
+      }, 6000);
 
       task.on(
         'state_changed',
@@ -174,18 +179,26 @@ export async function uploadPrivateEbookFile(
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const filePath = `ebooks_files/${ebookId}/${Date.now()}_${safeName}`;
+  const contentType =
+    fileType === 'pdf' ? 'application/pdf' : 'application/epub+zip';
+
+  // Guarda uma cópia imediata na cache local do navegador para leitura instantânea sem depender do Storage
+  try {
+    const buffer = await file.arrayBuffer();
+    await saveBookBinaryToCache({ ebookId, filePath }, buffer, contentType);
+  } catch {
+    // Continua mesmo se o navegador bloquear IndexedDB
+  }
+
   const storageRef = ref(storage, filePath);
 
   try {
     await new Promise<void>((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, file, {
-        contentType:
-          fileType === 'pdf' ? 'application/pdf' : 'application/epub+zip',
-      });
+      const task = uploadBytesResumable(storageRef, file, { contentType });
       const timeout = setTimeout(() => {
         task.cancel();
         reject(new Error('Tempo limite excedido ao enviar para o Firebase Storage.'));
-      }, 20000);
+      }, 8000);
 
       task.on(
         'state_changed',
@@ -240,11 +253,14 @@ export async function saveEbook(
   isUpdate: boolean
 ): Promise<void> {
   const refDoc = doc(db, 'ebooks', ebookId);
+  const cleanPayload = Object.fromEntries(
+    Object.entries(payload).filter(([, value]) => value !== undefined)
+  ) as Omit<Ebook, 'id'>;
   try {
     if (isUpdate) {
-      await updateDoc(refDoc, payload);
+      await updateDoc(refDoc, cleanPayload);
     } else {
-      await setDoc(refDoc, payload);
+      await setDoc(refDoc, cleanPayload);
     }
   } catch (error) {
     handleFirestoreError(
@@ -372,9 +388,11 @@ export async function confirmOrderPaymentByAdmin(params: {
   let activationToken: string | undefined;
   let activationExpiresAt: string | undefined;
 
-  if (freshOrder.userId) {
+  const buyerUid = freshOrder.userId?.trim() || '';
+
+  if (buyerUid) {
     // Fluxo A: comprador com conta — liberta acesso directo sem duplicar
-    const entId = `${freshOrder.userId}_${freshOrder.ebookId}`;
+    const entId = `${buyerUid}_${freshOrder.ebookId}`;
     const entRef = doc(db, 'entitlements', entId);
     const entSnap = await getDoc(entRef);
 
@@ -387,7 +405,7 @@ export async function confirmOrderPaymentByAdmin(params: {
 
     if (!entSnap.exists()) {
       const newEnt: Omit<Entitlement, 'id'> = {
-        userId: freshOrder.userId,
+        userId: buyerUid,
         ebookId: freshOrder.ebookId,
         orderId: params.order.id,
         status: 'active',
@@ -400,7 +418,7 @@ export async function confirmOrderPaymentByAdmin(params: {
       const existingEnt = entSnap.data() as Omit<Entitlement, 'id'>;
       batch.update(entRef, {
         status: 'active',
-        history: [...existingEnt.history, entry].slice(-50),
+        history: [...(existingEnt.history || []), entry].slice(-50),
       });
     }
 
@@ -444,19 +462,24 @@ export async function confirmOrderPaymentByAdmin(params: {
     });
   }
 
-  // Incrementar contagem de vendas se o e-book existir
-  const ebookRef = doc(db, 'ebooks', freshOrder.ebookId);
-  const ebookSnap = await getDoc(ebookRef);
-  if (ebookSnap.exists()) {
-    batch.update(ebookRef, { salesCount: increment(1) });
-  }
-
   try {
     await batch.commit();
-    return { activationToken, activationExpiresAt };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `orders/${params.order.id}`);
   }
+
+  // Incrementar contagem de vendas de forma isolada para nunca bloquear a libertação do acesso
+  try {
+    const ebookRef = doc(db, 'ebooks', freshOrder.ebookId);
+    const ebookSnap = await getDoc(ebookRef);
+    if (ebookSnap.exists()) {
+      await updateDoc(ebookRef, { salesCount: increment(1) });
+    }
+  } catch (err) {
+    console.warn('Contagem de vendas não actualizada automaticamente:', err);
+  }
+
+  return { activationToken, activationExpiresAt };
 }
 
 export async function regenerateActivationLinkByAdmin(

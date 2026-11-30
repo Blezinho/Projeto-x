@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppSidebarShell } from './components/AppSidebarShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -6,18 +7,40 @@ import { Header } from './components/Header';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { ActivateAccessPage } from './pages/ActivateAccessPage';
-import { AdminPage } from './pages/AdminPage';
-import { AuthPage } from './pages/AuthPage';
-import { EbookDetailPage } from './pages/EbookDetailPage';
-import { LibraryPage } from './pages/LibraryPage';
+import {
+  loadActivateAccessPage,
+  loadAdminPage,
+  loadAuthPage,
+  loadEbookDetailPage,
+  loadLibraryPage,
+  loadOrdersPage,
+  loadPrivacyPage,
+  loadPublicSaleLinkPage,
+  loadReaderPage,
+  loadTermsPage,
+  loadVerifyEmailActionPage,
+} from './lib/routePrefetch';
 import { MarketplacePage } from './pages/MarketplacePage';
-import { OrdersPage } from './pages/OrdersPage';
-import { PrivacyPage } from './pages/PrivacyPage';
-import { PublicSaleLinkPage } from './pages/PublicSaleLinkPage';
-import { ReaderPage } from './pages/ReaderPage';
-import { TermsPage } from './pages/TermsPage';
-import { VerifyEmailActionPage } from './pages/VerifyEmailActionPage';
+
+const ActivateAccessPage = lazy(loadActivateAccessPage);
+const AdminPage = lazy(loadAdminPage);
+const AuthPage = lazy(loadAuthPage);
+const EbookDetailPage = lazy(loadEbookDetailPage);
+const LibraryPage = lazy(loadLibraryPage);
+const OrdersPage = lazy(loadOrdersPage);
+const PrivacyPage = lazy(loadPrivacyPage);
+const PublicSaleLinkPage = lazy(loadPublicSaleLinkPage);
+const ReaderPage = lazy(loadReaderPage);
+const TermsPage = lazy(loadTermsPage);
+const VerifyEmailActionPage = lazy(loadVerifyEmailActionPage);
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[45vh] flex items-center justify-center p-6">
+      <div className="w-8 h-8 rounded-full border-2 border-[#D6E1E9] border-t-[#006C98] animate-spin" aria-label="A carregar página" />
+    </div>
+  );
+}
 
 function AppShell() {
   const location = useLocation();
@@ -32,21 +55,23 @@ function AppShell() {
     location.pathname.startsWith('/activar/');
 
   const routeElements = (
-    <Routes>
-      <Route path="/" element={<MarketplacePage />} />
-      <Route path="/entrar" element={<AuthPage />} />
-      <Route path="/verificar-email" element={<VerifyEmailActionPage />} />
-      <Route path="/ebook/:ebookId" element={<EbookDetailPage />} />
-      <Route path="/compras" element={<OrdersPage />} />
-      <Route path="/biblioteca" element={<LibraryPage />} />
-      <Route path="/ler/:ebookId" element={<ReaderPage />} />
-      <Route path="/v/:ebookId" element={<PublicSaleLinkPage />} />
-      <Route path="/admin" element={<AdminPage />} />
-      <Route path="/activar/:token" element={<ActivateAccessPage />} />
-      <Route path="/termos" element={<TermsPage />} />
-      <Route path="/privacidade" element={<PrivacyPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/" element={<MarketplacePage />} />
+        <Route path="/entrar" element={<AuthPage />} />
+        <Route path="/verificar-email" element={<VerifyEmailActionPage />} />
+        <Route path="/ebook/:ebookId" element={<EbookDetailPage />} />
+        <Route path="/compras" element={<OrdersPage />} />
+        <Route path="/biblioteca" element={<LibraryPage />} />
+        <Route path="/ler/:ebookId" element={<ReaderPage />} />
+        <Route path="/v/:ebookId" element={<PublicSaleLinkPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/activar/:token" element={<ActivateAccessPage />} />
+        <Route path="/termos" element={<TermsPage />} />
+        <Route path="/privacidade" element={<PrivacyPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 
   // Leitor protegido em ecrã inteiro (sem cabeçalho/menu lateral da plataforma)

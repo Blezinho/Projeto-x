@@ -5,9 +5,15 @@ interface EbookCoverProps {
   src?: string;
   title: string;
   className?: string;
+  loading?: 'lazy' | 'eager';
 }
 
-export function EbookCover({ src, title, className = '' }: EbookCoverProps) {
+export function EbookCover({
+  src,
+  title,
+  className = '',
+  loading = 'lazy',
+}: EbookCoverProps) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -30,6 +36,8 @@ export function EbookCover({ src, title, className = '' }: EbookCoverProps) {
       <img
         src={src}
         alt={`Capa do e-book ${title}`}
+        loading={loading}
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"

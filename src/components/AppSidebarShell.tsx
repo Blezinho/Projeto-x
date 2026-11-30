@@ -28,6 +28,7 @@ import { ADMIN_WHATSAPP } from '../config';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { subscribeUserOrders } from '../lib/orders';
+import { prefetchRoute } from '../lib/routePrefetch';
 import { AdminView } from './admin/adminTypes';
 
 interface NotificationSummary {
@@ -443,6 +444,8 @@ export function AppSidebarShell({
 
             <button
               type="button"
+              onMouseEnter={() => prefetchRoute('/biblioteca')}
+              onPointerDown={() => prefetchRoute('/biblioteca')}
               onClick={() => goToPath('/biblioteca')}
               className={navItemClass(isRouteActive('/biblioteca'))}
             >
@@ -452,6 +455,8 @@ export function AppSidebarShell({
 
             <button
               type="button"
+              onMouseEnter={() => prefetchRoute('/compras')}
+              onPointerDown={() => prefetchRoute('/compras')}
               onClick={() => goToPath('/compras')}
               className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition-colors cursor-pointer ${
                 isRouteActive('/compras')

@@ -121,6 +121,7 @@ export interface AuthorizedReaderContext {
   uid: string;
   email: string;
   isAdmin: boolean;
+  isAdminPreview: boolean;
   idToken: string;
   ebookId: string;
   ebook: {
@@ -313,29 +314,32 @@ export async function authorizeReaderRequest(
         ? getFirestore(adminApp, firestoreDbId)
         : getFirestore(adminApp);
 
-    if (!isAdmin) {
-      const entSnap = await db.collection('entitlements').doc(entDocId).get();
-      if (entSnap.exists) {
-        if (entSnap.data()?.status !== 'active') {
-          throw new HttpError(
-            403,
-            'O teu direito de leitura não está activo ou foi revogado.'
-          );
-        }
-      } else {
-        const qSnap = await db
-          .collection('entitlements')
-          .where('userId', '==', uid)
-          .where('ebookId', '==', ebookId)
-          .where('status', '==', 'active')
-          .limit(1)
-          .get();
-        if (qSnap.empty) {
-          throw new HttpError(
-            403,
-            'O teu direito de leitura não está activo ou foi revogado.'
-          );
-        }
+    let hasPurchasedEntitlement = false;
+    const entSnap = await db.collection('entitlements').doc(entDocId).get();
+    if (entSnap.exists) {
+      if (entSnap.data()?.status === 'active') {
+        hasPurchasedEntitlement = true;
+      } else if (!isAdmin) {
+        throw new HttpError(
+          403,
+          'O teu direito de leitura não está activo ou foi revogado.'
+        );
+      }
+    } else {
+      const qSnap = await db
+        .collection('entitlements')
+        .where('userId', '==', uid)
+        .where('ebookId', '==', ebookId)
+        .where('status', '==', 'active')
+        .limit(1)
+        .get();
+      if (!qSnap.empty) {
+        hasPurchasedEntitlement = true;
+      } else if (!isAdmin) {
+        throw new HttpError(
+          403,
+          'O teu direito de leitura não está activo ou foi revogado.'
+        );
       }
     }
 
@@ -348,6 +352,7 @@ export async function authorizeReaderRequest(
       uid,
       email,
       isAdmin,
+      isAdminPreview: isAdmin && !hasPurchasedEntitlement,
       idToken,
       ebookId,
       ebook: {
@@ -362,31 +367,34 @@ export async function authorizeReaderRequest(
   }
 
   // Fallback seguro usando o token Firebase verificado do próprio utilizador via Firestore REST
-  if (!isAdmin) {
-    const entDoc = await fetchFirestoreDocViaUserToken(
-      `entitlements/${entDocId}`,
+  let hasPurchasedEntitlement = false;
+  const entDoc = await fetchFirestoreDocViaUserToken(
+    `entitlements/${entDocId}`,
+    idToken
+  );
+  const entStatus = entDoc?.fields?.status?.stringValue;
+  if (entDoc) {
+    if (entStatus === 'active') {
+      hasPurchasedEntitlement = true;
+    } else if (!isAdmin) {
+      throw new HttpError(
+        403,
+        'O teu direito de leitura não está activo ou foi revogado.'
+      );
+    }
+  } else {
+    const hasQueryAccess = await queryActiveEntitlementViaUserToken(
+      uid,
+      ebookId,
       idToken
     );
-    const entStatus = entDoc?.fields?.status?.stringValue;
-    if (entDoc) {
-      if (entStatus !== 'active') {
-        throw new HttpError(
-          403,
-          'O teu direito de leitura não está activo ou foi revogado.'
-        );
-      }
-    } else {
-      const hasQueryAccess = await queryActiveEntitlementViaUserToken(
-        uid,
-        ebookId,
-        idToken
+    if (hasQueryAccess) {
+      hasPurchasedEntitlement = true;
+    } else if (!isAdmin) {
+      throw new HttpError(
+        403,
+        'O teu direito de leitura não está activo ou foi revogado.'
       );
-      if (!hasQueryAccess) {
-        throw new HttpError(
-          403,
-          'O teu direito de leitura não está activo ou foi revogado.'
-        );
-      }
     }
   }
 
@@ -402,6 +410,7 @@ export async function authorizeReaderRequest(
     uid,
     email,
     isAdmin,
+    isAdminPreview: isAdmin && !hasPurchasedEntitlement,
     idToken,
     ebookId,
     ebook: {
@@ -962,4 +971,15 @@ export async function getEpubAssetForReader(
   const ext = path.extname(cleanPath).toLowerCase();
   const contentType = MIME_MAP[ext] || 'application/octet-stream';
   return { data, contentType };
+}
+
+export async function getFullBookForReader(
+  authHeader: string | undefined,
+  ebookId: string
+): Promise<{ data: Buffer; contentType: string; fileType: 'pdf' | 'epub' }> {
+  const ctx = await authorizeReaderRequest(authHeader, ebookId);
+  const data = await getEbookBuffer(ctx);
+  const contentType =
+    ctx.ebook.fileType === 'epub' ? 'application/epub+zip' : 'application/pdf';
+  return { data, contentType, fileType: ctx.ebook.fileType };
 }

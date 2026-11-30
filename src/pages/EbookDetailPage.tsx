@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,15 +12,25 @@ import {
   ShieldCheck,
   Star,
 } from 'lucide-react';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
 import { EbookCover } from '../components/EbookCover';
 import { StarRating } from '../components/StarRating';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
 import { GUARANTEE_DAYS } from '../config';
 import { useAuth } from '../contexts/AuthContext';
-import { fetchEbookById } from '../hooks/useEbooks';
+import { fetchEbookById, getCachedEbookById } from '../hooks/useEbooks';
+import { prefetchReader } from '../lib/routePrefetch';
 import { db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import {
+  getCachedEntitlements,
+  setCachedEntitlements,
+} from '../lib/localCache';
 import { createMarketplaceOrder } from '../lib/orders';
 import {
   fetchPublicReviewsForEbook,
@@ -43,15 +53,24 @@ import {
 
 export function EbookDetailPage() {
   const { ebookId } = useParams<{ ebookId: string }>();
+  const location = useLocation();
+  const routeState = (location.state as { ebook?: Ebook } | null) ?? null;
+  const initialEbook =
+    routeState?.ebook && routeState.ebook.id === ebookId
+      ? routeState.ebook
+      : ebookId
+        ? getCachedEbookById(ebookId)
+        : null;
+
   const { firebaseUser, profile, isAdmin, isEmailVerified } = useAuth();
   const navigate = useNavigate();
 
-  const [ebook, setEbook] = useState<Ebook | null>(null);
+  const [ebook, setEbook] = useState<Ebook | null>(initialEbook);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [myReview, setMyReview] = useState<Review | null>(null);
   const [hasActiveAccess, setHasActiveAccess] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialEbook);
   const [requesting, setRequesting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [showVerifyPrompt, setShowVerifyPrompt] = useState(false);
@@ -71,81 +90,35 @@ export function EbookDetailPage() {
     let active = true;
     async function load() {
       if (!ebookId) return;
-      setLoading(true);
+      const instant =
+        routeState?.ebook && routeState.ebook.id === ebookId
+          ? routeState.ebook
+          : getCachedEbookById(ebookId);
+      if (instant) {
+        setEbook(instant);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setOrderError(null);
       try {
-        const found = await fetchEbookById(ebookId);
+        const [found, publicRevs, existingUserRev] = await Promise.all([
+          fetchEbookById(ebookId).catch(() => instant),
+          fetchPublicReviewsForEbook(ebookId).catch(() => []),
+          firebaseUser
+            ? fetchUserReviewForEbook(firebaseUser.uid, ebookId).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!active) return;
-        setEbook(found);
-
-        try {
-          const publicRevs = await fetchPublicReviewsForEbook(ebookId);
-          if (active) setReviews(publicRevs);
-        } catch {
-          // Tratado por fetchPublicReviewsForEbook
-        }
-
+        if (found) setEbook(found);
+        setReviews(publicRevs);
         if (firebaseUser) {
-          try {
-            const entSnap = await getDoc(
-              doc(db, 'entitlements', `${firebaseUser.uid}_${ebookId}`)
-            );
-            if (active && entSnap.exists()) {
-              const ent = entSnap.data() as Omit<Entitlement, 'id'>;
-              setHasActiveAccess(ent.status === 'active');
-            } else if (active) {
-              setHasActiveAccess(false);
-            }
-          } catch (err) {
-            handleFirestoreError(
-              err,
-              OperationType.GET,
-              `entitlements/${firebaseUser.uid}_${ebookId}`
-            );
+          setMyReview(existingUserRev);
+          if (existingUserRev) {
+            setReviewRating(existingUserRev.rating);
+            setReviewComment(existingUserRev.comment || '');
           }
-
-          try {
-            const existingUserRev = await fetchUserReviewForEbook(
-              firebaseUser.uid,
-              ebookId
-            );
-            if (active) {
-              setMyReview(existingUserRev);
-              if (existingUserRev) {
-                setReviewRating(existingUserRev.rating);
-                setReviewComment(existingUserRev.comment || '');
-              }
-            }
-          } catch {
-            // Silencioso se não existir
-          }
-
-          try {
-            const ordSnap = await getDocs(
-              query(
-                collection(db, 'orders'),
-                where('userId', '==', firebaseUser.uid),
-                where('ebookId', '==', ebookId),
-                where('status', '==', 'pending')
-              )
-            );
-            if (active) {
-              if (!ordSnap.empty) {
-                const first = ordSnap.docs[0];
-                setPendingOrder({
-                  id: first.id,
-                  ...(first.data() as Omit<Order, 'id'>),
-                });
-              } else {
-                setPendingOrder(null);
-              }
-            }
-          } catch (err) {
-            handleFirestoreError(err, OperationType.LIST, 'orders');
-          }
-        } else if (active) {
-          setHasActiveAccess(false);
-          setPendingOrder(null);
+        } else {
           setMyReview(null);
         }
       } finally {
@@ -155,6 +128,68 @@ export function EbookDetailPage() {
     void load();
     return () => {
       active = false;
+    };
+  }, [ebookId, firebaseUser]);
+
+  useEffect(() => {
+    if (!ebookId || !firebaseUser) {
+      setHasActiveAccess(false);
+      setPendingOrder(null);
+      return;
+    }
+
+    const entId = `${firebaseUser.uid}_${ebookId}`;
+    const unsubEnt = onSnapshot(
+      doc(db, 'entitlements', entId),
+      (snap) => {
+        if (snap.exists()) {
+          const ent = snap.data() as Omit<Entitlement, 'id'>;
+          setHasActiveAccess(ent.status === 'active');
+          const rest = getCachedEntitlements(firebaseUser.uid).filter(
+            (e) => e.id !== snap.id
+          );
+          setCachedEntitlements(firebaseUser.uid, [
+            ...rest,
+            { id: snap.id, ...ent },
+          ]);
+        } else {
+          setHasActiveAccess(false);
+        }
+      },
+      () => {
+        const cached = getCachedEntitlements(firebaseUser.uid).find(
+          (e) => e.ebookId === ebookId
+        );
+        setHasActiveAccess(cached?.status === 'active');
+      }
+    );
+
+    const unsubOrder = onSnapshot(
+      query(
+        collection(db, 'orders'),
+        where('userId', '==', firebaseUser.uid),
+        where('ebookId', '==', ebookId),
+        where('status', '==', 'pending')
+      ),
+      (snap) => {
+        if (!snap.empty) {
+          const first = snap.docs[0];
+          setPendingOrder({
+            id: first.id,
+            ...(first.data() as Omit<Order, 'id'>),
+          });
+        } else {
+          setPendingOrder(null);
+        }
+      },
+      () => {
+        // Mantém estado actual se offline
+      }
+    );
+
+    return () => {
+      unsubEnt();
+      unsubOrder();
     };
   }, [ebookId, firebaseUser]);
 
@@ -347,7 +382,7 @@ export function EbookDetailPage() {
         <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] shadow-sm p-5 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 items-start">
           <div className="md:col-span-3 flex justify-center md:justify-start">
             <div className="w-40 sm:w-44 md:w-full max-w-[200px] rounded-xl overflow-hidden border border-[#D6E1E9] dark:border-[#243444] shadow-xs">
-              <EbookCover src={ebook.coverUrl} title={ebook.title} />
+              <EbookCover src={ebook.coverUrl} title={ebook.title} loading="eager" />
             </div>
           </div>
 
@@ -397,10 +432,22 @@ export function EbookDetailPage() {
               {hasActiveAccess ? (
                 <Link
                   to={`/ler/${ebook.id}`}
+                  onMouseEnter={prefetchReader}
+                  onPointerDown={prefetchReader}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#217346] hover:bg-[#1a5c38] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
                 >
                   <BookOpen size={17} />
                   Ler agora
+                </Link>
+              ) : isAdmin ? (
+                <Link
+                  to={`/ler/${ebook.id}`}
+                  onMouseEnter={prefetchReader}
+                  onPointerDown={prefetchReader}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <BookOpen size={17} />
+                  Pré-visualização do administrador
                 </Link>
               ) : pendingOrder ? (
                 <a

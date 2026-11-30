@@ -28,6 +28,7 @@ export interface Ebook {
   salesCount: number;
   ratingAvg: number;
   ratingCount: number;
+  pageCount?: number;
   createdAt: string;
 }
 
