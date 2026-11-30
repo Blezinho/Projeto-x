@@ -124,8 +124,9 @@ export function setCachedOrders(uid: string, orders: Order[]): void {
   writeJson(KEYS.orders(uid), orders);
 }
 
-// Cache binário local em IndexedDB para evitar transferências repetidas do Firebase Storage
-const IDB_NAME = 'pagefy_local_books_v1';
+// Cache binário local em IndexedDB v2 para evitar leitura de ficheiros simulados antigos
+const IDB_NAME = 'pagefy_local_books_v2';
+const LEGACY_IDB_NAME = 'pagefy_local_books_v1';
 const IDB_STORE = 'book_binaries';
 
 interface StoredBookRecord {
@@ -135,13 +136,13 @@ interface StoredBookRecord {
   savedAt: number;
 }
 
-function openBooksDb(): Promise<IDBDatabase | null> {
+function openBooksDb(dbName = IDB_NAME): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
     try {
-      const req = window.indexedDB.open(IDB_NAME, 1);
+      const req = window.indexedDB.open(dbName, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(IDB_STORE)) {
@@ -171,7 +172,7 @@ export async function saveBookBinaryToCache(
   const keyList = buildBinaryKeys(keys);
   if (keyList.length === 0 || !buffer.byteLength) return;
 
-  const idb = await openBooksDb();
+  const idb = await openBooksDb(IDB_NAME);
   if (!idb) return;
 
   const savedAt = Date.now();
@@ -198,14 +199,14 @@ export async function saveBookBinaryToCache(
   );
 }
 
-export async function getBookBinaryFromCache(keys: {
-  ebookId?: string;
-  filePath?: string;
-}): Promise<{ buffer: ArrayBuffer; mimeType: string; savedAt: number } | null> {
+async function readBinaryFromDb(
+  dbName: string,
+  keys: { ebookId?: string; filePath?: string }
+): Promise<{ buffer: ArrayBuffer; mimeType: string; savedAt: number } | null> {
   const keyList = buildBinaryKeys(keys);
   if (keyList.length === 0) return null;
 
-  const idb = await openBooksDb();
+  const idb = await openBooksDb(dbName);
   if (!idb) return null;
 
   for (const key of keyList) {
@@ -230,3 +231,18 @@ export async function getBookBinaryFromCache(keys: {
   }
   return null;
 }
+
+export async function getBookBinaryFromCache(keys: {
+  ebookId?: string;
+  filePath?: string;
+}): Promise<{ buffer: ArrayBuffer; mimeType: string; savedAt: number } | null> {
+  return readBinaryFromDb(IDB_NAME, keys);
+}
+
+export async function getLegacyBookBinaryFromCache(keys: {
+  ebookId?: string;
+  filePath?: string;
+}): Promise<{ buffer: ArrayBuffer; mimeType: string; savedAt: number } | null> {
+  return readBinaryFromDb(LEGACY_IDB_NAME, keys);
+}
+

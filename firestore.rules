@@ -36,6 +36,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isEmailVerified()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
         && request.auth.token.email.trim().lower() == 'pagefy01@gmail.com';
     }
 
@@ -67,6 +69,8 @@ service cloud.firestore {
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
         && (data.role == 'user' || (
           request.auth.token.email_verified == true
+          && 'email' in request.auth.token
+          && request.auth.token.email is string
           && request.auth.token.email.trim().lower() == 'pagefy01@gmail.com'
         ))
         && uid == request.auth.uid;
@@ -99,6 +103,33 @@ service cloud.firestore {
         && data.ratingCount is number && data.ratingCount >= 0
         && (!('pageCount' in data) || (data.pageCount is number && data.pageCount >= 1 && data.pageCount <= 50000))
         && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidEbookFile(data) {
+      return data.keys().hasAll([
+          'ebookId', 'filePath', 'fileType', 'mimeType',
+          'totalBytes', 'chunkCount', 'uploadedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ebookId', 'filePath', 'fileType', 'mimeType',
+          'totalBytes', 'chunkCount', 'uploadedBy', 'updatedAt'
+        ])
+        && isValidId(data.ebookId)
+        && data.filePath is string && data.filePath.size() >= 1 && data.filePath.size() <= 500
+        && data.fileType in ['pdf', 'epub']
+        && data.mimeType in ['application/pdf', 'application/epub+zip']
+        && data.totalBytes is number && data.totalBytes >= 1 && data.totalBytes <= 45000000
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 100
+        && data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEbookFileChunk(data) {
+      return data.keys().hasAll(['ebookId', 'index', 'data'])
+        && data.keys().hasOnly(['ebookId', 'index', 'data'])
+        && isValidId(data.ebookId)
+        && data.index is number && data.index >= 0 && data.index < 100
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 700000;
     }
 
     function isValidOrder(data) {
@@ -261,6 +292,49 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(ebookId) && isAdmin();
+    }
+
+    match /ebookFiles/{ebookId} {
+      allow get: if isValidId(ebookId) && (
+        isAdmin() || (isEmailVerified() && hasActiveEntitlement(request.auth.uid, ebookId))
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(ebookId)
+        && isAdmin()
+        && isValidEbookFile(incoming())
+        && incoming().ebookId == ebookId
+        && incoming().uploadedBy == request.auth.uid;
+      allow update: if isValidId(ebookId)
+        && isAdmin()
+        && isValidEbookFile(incoming())
+        && incoming().ebookId == ebookId
+        && incoming().uploadedBy == request.auth.uid;
+      allow delete: if isValidId(ebookId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(ebookId)
+          && isValidId(chunkId)
+          && (
+            isAdmin()
+            || (
+              isEmailVerified()
+              && exists(/databases/$(database)/documents/ebookFiles/$(ebookId))
+              && hasActiveEntitlement(request.auth.uid, ebookId)
+            )
+          );
+        allow list: if false;
+        allow create: if isValidId(ebookId)
+          && isValidId(chunkId)
+          && isAdmin()
+          && isValidEbookFileChunk(incoming())
+          && incoming().ebookId == ebookId;
+        allow update: if isValidId(ebookId)
+          && isValidId(chunkId)
+          && isAdmin()
+          && isValidEbookFileChunk(incoming())
+          && incoming().ebookId == ebookId;
+        allow delete: if isValidId(ebookId) && isValidId(chunkId) && isAdmin();
+      }
     }
 
     match /orders/{orderId} {

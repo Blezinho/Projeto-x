@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CloudCheck,
+  CloudUpload,
   Copy,
   Edit3,
   EyeOff,
@@ -31,6 +34,15 @@ import {
   uploadCoverWithFallback,
   uploadPrivateEbookFile,
 } from '../../lib/admin';
+import {
+  fetchCloudSyncedEbookIds,
+  STARTER_SAMPLE_IDS,
+  uploadEbookBinaryToFirestore,
+} from '../../lib/ebookStorage';
+import {
+  getBookBinaryFromCache,
+  getLegacyBookBinaryFromCache,
+} from '../../lib/localCache';
 import {
   analyzeEpubFile,
   analyzePdfFile,
@@ -82,7 +94,10 @@ export function AdminEbooksSection({
   const [selectedFileSizeMb, setSelectedFileSizeMb] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState<number | undefined>(undefined);
   const [analyzingFile, setAnalyzingFile] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [fileProgress, setFileProgress] = useState<number | null>(null);
+  const [cloudSyncedIds, setCloudSyncedIds] = useState<Set<string> | null>(null);
+  const [syncingBookId, setSyncingBookId] = useState<string | null>(null);
 
   const [coverUrl, setCoverUrl] = useState('');
   const [coverPreview, setCoverPreview] = useState('');
@@ -106,6 +121,15 @@ export function AdminEbooksSection({
     title: string;
     status: EbookStatus;
   } | null>(null);
+
+  const refreshCloudSyncStatus = useCallback(async () => {
+    const synced = await fetchCloudSyncedEbookIds();
+    setCloudSyncedIds(synced);
+  }, []);
+
+  useEffect(() => {
+    void refreshCloudSyncStatus();
+  }, [refreshCloudSyncStatus, mode, ebooks.length]);
 
   const availableNiches = useMemo(() => {
     const set = new Set<string>(['Geral', ...niches]);
@@ -139,6 +163,7 @@ export function AdminEbooksSection({
     setSelectedFileSizeMb(null);
     setPageCount(undefined);
     setAnalyzingFile(false);
+    setUploadingFile(false);
     setFileProgress(null);
 
     setCoverUrl('');
@@ -229,12 +254,6 @@ export function AdminEbooksSection({
     setCoverUrl(res.coverUrl);
     setCoverPreview(res.coverUrl);
     setCoverProgress(100);
-
-    if (res.usedFallback) {
-      setStorageWarning(
-        `Firebase Storage indisponível (${res.storageError}). A capa foi optimizada localmente em 2:3 para poder ser guardada no catálogo.`
-      );
-    }
   }
 
   async function handleEbookFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -255,10 +274,10 @@ export function AdminEbooksSection({
       });
       return;
     }
-    if (file.size > 100 * 1024 * 1024) {
+    if (file.size > 45_000_000) {
       onFeedback({
         type: 'error',
-        text: 'O ficheiro excede o limite máximo de 100 MB.',
+        text: 'O ficheiro excede o limite de 45 MB suportado para envio seguro.',
       });
       return;
     }
@@ -283,8 +302,9 @@ export function AdminEbooksSection({
       setDraftEbookId(targetId);
     }
 
-    // Inicia leitura automática de páginas e capa (página 1 do PDF) em paralelo com o envio privado
+    // Inicia leitura automática de páginas/capa em paralelo com o envio real para o Firebase Firestore
     setAnalyzingFile(true);
+    setUploadingFile(true);
     setFileProgress(5);
 
     const analyzePromise = (
@@ -311,24 +331,89 @@ export function AdminEbooksSection({
       .finally(() => setAnalyzingFile(false));
 
     try {
-      const uploadPromise = uploadPrivateEbookFile(targetId, file, setFileProgress);
+      const uploadPromise = uploadPrivateEbookFile(
+        targetId,
+        file,
+        sellerUid,
+        setFileProgress
+      );
       const [res] = await Promise.all([uploadPromise, analyzePromise]);
       setFilePath(res.filePath);
       setFileType(res.fileType);
       setFileProgress(100);
-
-      if (!res.storageUploaded && res.storageWarning) {
-        setStorageWarning(
-          `Ficheiro validado localmente (${res.storageWarning}).`
-        );
-      }
+      setCloudSyncedIds((prev) => {
+        const next = new Set(prev || []);
+        next.add(targetId);
+        return next;
+      });
     } catch (err) {
       setFileProgress(null);
       setHasSelectedFile(false);
+      setFilePath('');
       onFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao validar ficheiro.',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível enviar o ficheiro do e-book para o Firebase.',
       });
+    } finally {
+      setUploadingFile(false);
+    }
+  }
+
+  async function handleSyncLegacyBookToCloud(book: Ebook) {
+    setSyncingBookId(book.id);
+    try {
+      const localV2 = await getBookBinaryFromCache({
+        ebookId: book.id,
+        filePath: book.filePath,
+      });
+      const localV1 = localV2
+        ? null
+        : await getLegacyBookBinaryFromCache({
+            ebookId: book.id,
+            filePath: book.filePath,
+          });
+      const found = localV2 || localV1;
+      if (!found) {
+        onFeedback({
+          type: 'warning',
+          text: `O PDF/EPUB de "${book.title}" não está em cache local neste navegador. Toca em "Editar" e carrega o ficheiro original novamente.`,
+        });
+        startEditEbook(book);
+        return;
+      }
+
+      const mimeType: 'application/pdf' | 'application/epub+zip' =
+        book.fileType === 'epub' ? 'application/epub+zip' : 'application/pdf';
+      await uploadEbookBinaryToFirestore({
+        ebookId: book.id,
+        filePath: book.filePath || `ebooks_files/${book.id}/conteudo.${book.fileType}`,
+        fileType: book.fileType,
+        mimeType,
+        bytes: new Uint8Array(found.buffer),
+        uploadedBy: sellerUid,
+      });
+      setCloudSyncedIds((prev) => {
+        const next = new Set(prev || []);
+        next.add(book.id);
+        return next;
+      });
+      onFeedback({
+        type: 'success',
+        text: `Ficheiro original de "${book.title}" enviado para o Firebase com sucesso!`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao sincronizar o ficheiro para o Firebase.',
+      });
+    } finally {
+      setSyncingBookId(null);
     }
   }
 
@@ -840,16 +925,18 @@ export function AdminEbooksSection({
             <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-3">
               <button
                 type="submit"
-                disabled={savingEbook || analyzingFile}
+                disabled={savingEbook || analyzingFile || uploadingFile}
                 className="w-full sm:w-auto px-7 py-3.5 rounded-full bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition-colors"
               >
-                {savingEbook
-                  ? 'A publicar...'
-                  : editingId
-                    ? 'Guardar alterações'
-                    : saveAsDraft
-                      ? 'Guardar rascunho'
-                      : 'Publicar e-book'}
+                {uploadingFile
+                  ? 'A enviar ficheiro para o Firebase...'
+                  : savingEbook
+                    ? 'A publicar...'
+                    : editingId
+                      ? 'Guardar alterações'
+                      : saveAsDraft
+                        ? 'Guardar rascunho'
+                        : 'Publicar e-book'}
               </button>
 
               {editingId && (
@@ -1036,6 +1123,19 @@ export function AdminEbooksSection({
                                 {book.author}
                                 {book.pageCount ? ` · ${book.pageCount} pág.` : ''}
                               </p>
+                              {cloudSyncedIds !== null && !STARTER_SAMPLE_IDS.has(book.id) && (
+                                cloudSyncedIds.has(book.id) ? (
+                                  <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#217346] dark:text-[#4ADE80]">
+                                    <CloudCheck size={12} />
+                                    Ficheiro guardado no Firebase
+                                  </span>
+                                ) : (
+                                  <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#B54708] dark:text-[#FBBF24]">
+                                    <AlertTriangle size={12} />
+                                    Ficheiro não enviado para a nuvem
+                                  </span>
+                                )
+                              )}
                             </div>
                           </div>
                         </td>
@@ -1057,7 +1157,22 @@ export function AdminEbooksSection({
                           </span>
                         </td>
                         <td className="py-4 px-5">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-2 flex-wrap">
+                            {cloudSyncedIds !== null &&
+                              !STARTER_SAMPLE_IDS.has(book.id) &&
+                              !cloudSyncedIds.has(book.id) && (
+                                <button
+                                  type="button"
+                                  disabled={syncingBookId === book.id}
+                                  onClick={() => void handleSyncLegacyBookToCloud(book)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs font-semibold text-[#8A5700] dark:text-[#FCD34D] cursor-pointer disabled:opacity-60"
+                                >
+                                  <CloudUpload size={13} />
+                                  {syncingBookId === book.id
+                                    ? 'A enviar...'
+                                    : 'Enviar ficheiro'}
+                                </button>
+                              )}
                             <Link
                               to={`/ler/${book.id}`}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/25 text-xs font-semibold text-[#006C98] dark:text-[#66C7F0]"
@@ -1178,10 +1293,38 @@ export function AdminEbooksSection({
                       <p className="text-sm font-bold text-[#152635] dark:text-[#F1F5F9] tabular-nums">
                         {formatMZN(book.price)} · {book.salesCount} vendas
                       </p>
+                      {cloudSyncedIds !== null && !STARTER_SAMPLE_IDS.has(book.id) && (
+                        cloudSyncedIds.has(book.id) ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#217346] dark:text-[#4ADE80]">
+                            <CloudCheck size={12} />
+                            Ficheiro guardado no Firebase
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B54708] dark:text-[#FBBF24]">
+                            <AlertTriangle size={12} />
+                            Ficheiro por enviar para a nuvem
+                          </span>
+                        )
+                      )}
                     </div>
                   </div>
 
                   <div className="pt-3 border-t border-[#D6E1E9]/70 dark:border-[#243444] flex flex-wrap gap-2">
+                    {cloudSyncedIds !== null &&
+                      !STARTER_SAMPLE_IDS.has(book.id) &&
+                      !cloudSyncedIds.has(book.id) && (
+                        <button
+                          type="button"
+                          disabled={syncingBookId === book.id}
+                          onClick={() => void handleSyncLegacyBookToCloud(book)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs font-semibold text-[#8A5700] dark:text-[#FCD34D] cursor-pointer disabled:opacity-60"
+                        >
+                          <CloudUpload size={13} />
+                          {syncingBookId === book.id
+                            ? 'A enviar...'
+                            : 'Enviar ficheiro'}
+                        </button>
+                      )}
                     <Link
                       to={`/ler/${book.id}`}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/25 text-xs font-semibold text-[#006C98] dark:text-[#66C7F0]"

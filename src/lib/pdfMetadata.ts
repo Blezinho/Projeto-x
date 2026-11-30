@@ -23,9 +23,14 @@ export function extractTitleFromFilename(fileName: string): string {
 
 async function canvasToJpegResult(
   canvas: HTMLCanvasElement,
-  quality = 0.84
+  initialQuality = 0.84
 ): Promise<{ blob: Blob; dataUrl: string }> {
-  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  let quality = initialQuality;
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  while (dataUrl.length > 270000 && quality > 0.35) {
+    quality = Number((quality - 0.1).toFixed(2));
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+  }
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (b) => {

@@ -19,7 +19,6 @@ import {
   setCachedUserProfile,
   setSessionHint,
 } from '../lib/localCache';
-import { seedStarterEbooksIfEmpty } from '../data/seedCatalog';
 import { normalizePhoneMZ, SupportedLanguage, UserProfile } from '../types';
 
 export interface ProfileUpdateInput {
@@ -144,9 +143,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const created: UserProfile = { uid: user.uid, ...newProfile };
       setProfile(created);
       setCachedUserProfile(user.uid, created);
-      if (created.role === 'admin' && verified) {
-        void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
-      }
       return created;
     }
 
@@ -164,10 +160,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setProfile(loaded);
     setCachedUserProfile(user.uid, loaded);
-
-    if ((loaded.role === 'admin' || isEmailAdmin(user, verified)) && verified) {
-      void seedStarterEbooksIfEmpty(false, user.uid).catch(() => undefined);
-    }
     return loaded;
   }
 

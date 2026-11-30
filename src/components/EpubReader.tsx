@@ -16,6 +16,10 @@ import { getBlob, ref as storageRef } from 'firebase/storage';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { buildClientFallbackEpubBuffer } from '../lib/clientBookFallback';
+import {
+  downloadEbookBinaryFromFirestore,
+  STARTER_SAMPLE_IDS,
+} from '../lib/ebookStorage';
 import { storage } from '../lib/firebase';
 import {
   addBookmark,
@@ -133,10 +137,24 @@ export function EpubReader({
         if (cached) {
           return cached.buffer;
         }
-        if (!fallbackEbook) {
-          throw new Error('Metadados do e-book indisponíveis.');
+        try {
+          const fromCloud = await downloadEbookBinaryFromFirestore(ebookId);
+          if (fromCloud) {
+            const ab = fromCloud.bytes.buffer.slice(
+              fromCloud.bytes.byteOffset,
+              fromCloud.bytes.byteOffset + fromCloud.bytes.byteLength
+            ) as ArrayBuffer;
+            void saveBookBinaryToCache(
+              { ebookId, filePath: fromCloud.filePath || fallbackEbook?.filePath },
+              ab,
+              'application/epub+zip'
+            );
+            return ab;
+          }
+        } catch {
+          // Segue para verificações seguintes
         }
-        if (isAdmin && fallbackEbook.filePath) {
+        if (isAdmin && fallbackEbook?.filePath) {
           try {
             const blob = await getBlob(storageRef(storage, fallbackEbook.filePath));
             const ab = await blob.arrayBuffer();
@@ -147,10 +165,15 @@ export function EpubReader({
             );
             return ab;
           } catch {
-            // Segue para fallback estruturado
+            // Storage indisponível
           }
         }
-        return buildClientFallbackEpubBuffer(fallbackEbook);
+        if (STARTER_SAMPLE_IDS.has(ebookId) && fallbackEbook) {
+          return buildClientFallbackEpubBuffer(fallbackEbook);
+        }
+        throw new Error(
+          'O ficheiro EPUB original deste e-book ainda não foi enviado para a nuvem pelo administrador.'
+        );
       };
 
       const authenticatedRequest = async (
@@ -308,59 +331,75 @@ export function EpubReader({
 
         if (cached) {
           await attachAndDisplay(ePub(cached.buffer));
-        } else if (preferFallback && fallbackEbook) {
-          const ab = await loadLocalFallbackBuffer();
-          await attachAndDisplay(ePub(ab));
         } else {
-          const token = await firebaseUser.getIdToken();
-          let fileRes = await fetch(
-            `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
-            {
-              headers: { Authorization: `Bearer ${token}` },
-              cache: 'no-store',
-            }
-          ).catch(() => null);
-
-          if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
-            const refreshed = await firebaseUser.getIdToken(true);
-            fileRes = await fetch(
-              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
-              {
-                headers: { Authorization: `Bearer ${refreshed}` },
-                cache: 'no-store',
-              }
-            ).catch(() => null);
-          }
-
-          if (fileRes?.ok) {
-            const ab = await fileRes.arrayBuffer();
+          const fromCloud = await downloadEbookBinaryFromFirestore(ebookId).catch(
+            () => null
+          );
+          if (fromCloud) {
+            const ab = fromCloud.bytes.buffer.slice(
+              fromCloud.bytes.byteOffset,
+              fromCloud.bytes.byteOffset + fromCloud.bytes.byteLength
+            ) as ArrayBuffer;
             void saveBookBinaryToCache(
-              { ebookId, filePath: fallbackEbook?.filePath },
+              { ebookId, filePath: fromCloud.filePath || fallbackEbook?.filePath },
               ab,
               'application/epub+zip'
             );
             await attachAndDisplay(ePub(ab));
+          } else if (preferFallback) {
+            const ab = await loadLocalFallbackBuffer();
+            await attachAndDisplay(ePub(ab));
           } else {
-            try {
-              const serverBook = ePub(
-                `/api/reader/epub-root/${encodeURIComponent(ebookId)}/`,
+            const token = await firebaseUser.getIdToken();
+            let fileRes = await fetch(
+              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
+              {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: 'no-store',
+              }
+            ).catch(() => null);
+
+            if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
+              const refreshed = await firebaseUser.getIdToken(true);
+              fileRes = await fetch(
+                `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
                 {
-                  requestMethod: authenticatedRequest as never,
+                  headers: { Authorization: `Bearer ${refreshed}` },
+                  cache: 'no-store',
                 }
+              ).catch(() => null);
+            }
+
+            if (fileRes?.ok) {
+              const ab = await fileRes.arrayBuffer();
+              void saveBookBinaryToCache(
+                { ebookId, filePath: fallbackEbook?.filePath },
+                ab,
+                'application/epub+zip'
               );
-              await attachAndDisplay(serverBook);
-            } catch (innerErr) {
-              if (fallbackEbook && active) {
-                try {
-                  rendition?.destroy();
-                  book?.destroy();
-                } catch {
-                  // Limpeza segura
+              await attachAndDisplay(ePub(ab));
+            } else {
+              try {
+                const serverBook = ePub(
+                  `/api/reader/epub-root/${encodeURIComponent(ebookId)}/`,
+                  {
+                    requestMethod: authenticatedRequest as never,
+                  }
+                );
+                await attachAndDisplay(serverBook);
+              } catch (innerErr) {
+                if (active) {
+                  try {
+                    rendition?.destroy();
+                    book?.destroy();
+                  } catch {
+                    // Limpeza segura
+                  }
+                  const ab = await loadLocalFallbackBuffer();
+                  await attachAndDisplay(ePub(ab));
+                } else {
+                  throw innerErr;
                 }
-                const ab = await loadLocalFallbackBuffer();
-                await attachAndDisplay(ePub(ab));
-              } else {
-                throw innerErr;
               }
             }
           }
@@ -372,7 +411,11 @@ export function EpubReader({
           setLoading(false);
           console.error('Erro no leitor EPUB:', err);
           if (onTechnicalError) {
-            onTechnicalError('Não foi possível carregar o ficheiro EPUB deste e-book.');
+            onTechnicalError(
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível carregar o ficheiro EPUB deste e-book.'
+            );
           }
         }
       }

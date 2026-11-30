@@ -160,6 +160,33 @@
         "completedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderId", "userId", "ebookId", "requestedAt", "status"]
+    },
+    "EbookFile": {
+      "title": "EbookFile",
+      "description": "Metadados do ficheiro binário privado (PDF/EPUB) armazenado por blocos no Firestore.",
+      "type": "object",
+      "properties": {
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "filePath": { "type": "string", "maxLength": 500 },
+        "fileType": { "type": "string", "enum": ["pdf", "epub"] },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "application/epub+zip"] },
+        "totalBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ebookId", "filePath", "fileType", "mimeType", "totalBytes", "chunkCount", "uploadedBy", "updatedAt"]
+    },
+    "EbookFileChunk": {
+      "title": "EbookFileChunk",
+      "description": "Bloco binário codificado em base64 pertencente a um e-book privado.",
+      "type": "object",
+      "properties": {
+        "ebookId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 700000 }
+      },
+      "required": ["ebookId", "index", "data"]
     }
   },
   "firestore": {
@@ -170,6 +197,14 @@
     "/ebooks/{ebookId}": {
       "schema": { "$ref": "#/entities/Ebook" },
       "description": "Catálogo de e-books da plataforma."
+    },
+    "/ebookFiles/{ebookId}": {
+      "schema": { "$ref": "#/entities/EbookFile" },
+      "description": "Manifesto privado do ficheiro PDF/EPUB associado a um e-book."
+    },
+    "/ebookFiles/{ebookId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/EbookFileChunk" },
+      "description": "Blocos privados do ficheiro binário PDF/EPUB acessíveis apenas ao administrador ou compradores com acesso activo."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

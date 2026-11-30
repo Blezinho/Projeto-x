@@ -29,6 +29,12 @@ const ADMIN_EMAIL_NORMALIZED = (
   .trim()
   .toLowerCase();
 
+const STARTER_SAMPLE_IDS = new Set([
+  'financas-mocambique',
+  'negocios-maputo',
+  'cozinha-mocambicana',
+]);
+
 function loadAppletConfig(): AppletConfig {
   let fileCfg: Partial<AppletConfig> = {};
 
@@ -39,6 +45,7 @@ function loadAppletConfig(): AppletConfig {
     const candidates = [
       path.resolve(process.cwd(), 'firebase-applet-config.json'),
       new URL('../firebase-applet-config.json', import.meta.url).pathname,
+      new URL('../../firebase-applet-config.json', import.meta.url).pathname,
     ];
     for (const cfgPath of candidates) {
       if (cfgPath && fs.existsSync(cfgPath)) {
@@ -426,6 +433,88 @@ export async function authorizeReaderRequest(
 
 // Cache em memória no servidor para PDFs/EPUBs gerados ou descarregados
 const bufferCache = new Map<string, { buf: Buffer; at: number }>();
+
+async function tryDownloadFromFirestoreChunks(
+  ctx: AuthorizedReaderContext
+): Promise<Buffer | null> {
+  const chunkId = (index: number) => `chunk_${String(index).padStart(4, '0')}`;
+
+  if (hasServiceAccount) {
+    try {
+      const adminApp = getAdminApp();
+      const db =
+        firestoreDbId && firestoreDbId !== '(default)'
+          ? getFirestore(adminApp, firestoreDbId)
+          : getFirestore(adminApp);
+
+      const manifestSnap = await db.collection('ebookFiles').doc(ctx.ebookId).get();
+      if (!manifestSnap.exists) return null;
+      const chunkCount = Number(manifestSnap.data()?.chunkCount || 0);
+      if (chunkCount <= 0 || chunkCount > 100) return null;
+
+      const partBuffers: Buffer[] = [];
+      for (let start = 0; start < chunkCount; start += 6) {
+        const end = Math.min(chunkCount, start + 6);
+        const snaps = await Promise.all(
+          Array.from({ length: end - start }, (_, k) =>
+            db
+              .collection('ebookFiles')
+              .doc(ctx.ebookId)
+              .collection('chunks')
+              .doc(chunkId(start + k))
+              .get()
+          )
+        );
+        for (const snap of snaps) {
+          const b64 = snap.data()?.data;
+          if (typeof b64 !== 'string' || !b64) {
+            return null;
+          }
+          partBuffers.push(Buffer.from(b64, 'base64'));
+        }
+      }
+      return Buffer.concat(partBuffers);
+    } catch {
+      return null;
+    }
+  }
+
+  // Sem Service Account: usa o token Firebase validado do próprio leitor via Firestore REST
+  try {
+    const manifestDoc = await fetchFirestoreDocViaUserToken(
+      `ebookFiles/${ctx.ebookId}`,
+      ctx.idToken
+    );
+    const chunkCountRaw = manifestDoc?.fields?.chunkCount?.integerValue;
+    const chunkCount = Number(chunkCountRaw || 0);
+    if (!manifestDoc?.fields || chunkCount <= 0 || chunkCount > 100) {
+      return null;
+    }
+
+    const partBuffers: Buffer[] = [];
+    for (let start = 0; start < chunkCount; start += 6) {
+      const end = Math.min(chunkCount, start + 6);
+      const docs = await Promise.all(
+        Array.from({ length: end - start }, (_, k) =>
+          fetchFirestoreDocViaUserToken(
+            `ebookFiles/${ctx.ebookId}/chunks/${chunkId(start + k)}`,
+            ctx.idToken
+          )
+        )
+      );
+      for (const docItem of docs) {
+        const b64 = docItem?.fields?.data?.stringValue;
+        if (!b64) {
+          return null;
+        }
+        partBuffers.push(Buffer.from(b64, 'base64'));
+      }
+    }
+    return Buffer.concat(partBuffers);
+  } catch {
+    return null;
+  }
+}
 
 async function tryDownloadFromStorage(ctx: AuthorizedReaderContext): Promise<Buffer | null> {
   const filePath = ctx.ebook.filePath;
@@ -874,15 +963,32 @@ async function getEbookBuffer(ctx: AuthorizedReaderContext): Promise<Buffer> {
     return cached.buf;
   }
 
-  const fromStorage = await tryDownloadFromStorage(ctx);
-  const buf = fromStorage
-    ? fromStorage
-    : ctx.ebook.fileType === 'epub'
-      ? await generateSampleEpubBuffer(ctx)
-      : await generateSamplePdfBuffer(ctx);
+  const fromFirestore = await tryDownloadFromFirestoreChunks(ctx);
+  if (fromFirestore) {
+    bufferCache.set(cacheKey, { buf: fromFirestore, at: Date.now() });
+    return fromFirestore;
+  }
 
-  bufferCache.set(cacheKey, { buf, at: Date.now() });
-  return buf;
+  const fromStorage = await tryDownloadFromStorage(ctx);
+  if (fromStorage) {
+    bufferCache.set(cacheKey, { buf: fromStorage, at: Date.now() });
+    return fromStorage;
+  }
+
+  // Apenas os 3 e-books de demonstração iniciais geram texto de amostra; e-books reais nunca são substituídos
+  if (STARTER_SAMPLE_IDS.has(ctx.ebookId)) {
+    const sampleBuf =
+      ctx.ebook.fileType === 'epub'
+        ? await generateSampleEpubBuffer(ctx)
+        : await generateSamplePdfBuffer(ctx);
+    bufferCache.set(cacheKey, { buf: sampleBuf, at: Date.now() });
+    return sampleBuf;
+  }
+
+  throw new HttpError(
+    404,
+    'O ficheiro original deste e-book ainda não foi enviado para a nuvem pelo administrador.'
+  );
 }
 
 export async function getPdfInfoForReader(

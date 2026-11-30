@@ -16,6 +16,10 @@ import { getBlob, ref as storageRef } from 'firebase/storage';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { buildClientFallbackPdfBytes } from '../lib/clientBookFallback';
+import {
+  downloadEbookBinaryFromFirestore,
+  STARTER_SAMPLE_IDS,
+} from '../lib/ebookStorage';
 import { storage } from '../lib/firebase';
 import {
   addBookmark,
@@ -111,29 +115,37 @@ export function PdfReader({
       return mountPdfBytes(new Uint8Array(cached.buffer), false);
     }
 
-    if (!fallbackEbook) {
-      throw new Error('Metadados do e-book indisponíveis.');
+    // Tenta obter directamente do cofre fragmentado do Firestore (funciona acima de 4.5 MB e sem Vercel)
+    try {
+      const fromCloud = await downloadEbookBinaryFromFirestore(ebookId);
+      if (fromCloud) {
+        return mountPdfBytes(fromCloud.bytes, true);
+      }
+    } catch {
+      // Continua para verificações seguintes
     }
 
-    let bytes: Uint8Array | null = null;
-    if (isAdmin && fallbackEbook.filePath) {
+    if (isAdmin && fallbackEbook?.filePath) {
       try {
         const blob = await getBlob(storageRef(storage, fallbackEbook.filePath));
-        bytes = new Uint8Array(await blob.arrayBuffer());
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        return mountPdfBytes(bytes, true);
       } catch {
-        bytes = null;
+        // Storage indisponível
       }
     }
 
-    const fromStorage = Boolean(bytes);
-    if (!bytes) {
-      bytes = await buildClientFallbackPdfBytes(fallbackEbook);
+    if (STARTER_SAMPLE_IDS.has(ebookId) && fallbackEbook) {
+      const sampleBytes = await buildClientFallbackPdfBytes(fallbackEbook);
+      return mountPdfBytes(sampleBytes, false);
     }
 
-    return mountPdfBytes(bytes, fromStorage);
+    throw new Error(
+      'O ficheiro PDF original deste e-book ainda não foi enviado para a nuvem pelo administrador.'
+    );
   }, [ebookId, fallbackEbook, isAdmin, mountPdfBytes]);
 
-  // Carregar metadados, tentar cache local primeiro e retomar posição guardada
+  // Carregar metadados, tentar cache local primeiro, depois cofre Firestore, e por fim API protegida
   useEffect(() => {
     let active = true;
     async function init() {
@@ -148,66 +160,75 @@ export function PdfReader({
 
         if (cached) {
           pagesCount = await mountPdfBytes(new Uint8Array(cached.buffer), false);
-        } else if (preferFallback && fallbackEbook) {
-          pagesCount = await loadFallbackPdf();
         } else {
-          const token = await firebaseUser.getIdToken();
-          let fileRes = await fetch(
-            `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
-            {
-              headers: { Authorization: `Bearer ${token}` },
-              cache: 'no-store',
-            }
-          ).catch(() => null);
-
-          if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
-            const refreshed = await firebaseUser.getIdToken(true);
-            fileRes = await fetch(
-              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
-              {
-                headers: { Authorization: `Bearer ${refreshed}` },
-                cache: 'no-store',
-              }
-            ).catch(() => null);
-          }
-
-          if (fileRes?.ok) {
-            const buf = new Uint8Array(await fileRes.arrayBuffer());
-            pagesCount = await mountPdfBytes(buf, true);
+          // 1. Tenta descarregar directamente do cofre Firestore (/ebookFiles) autenticado
+          const fromCloud = await downloadEbookBinaryFromFirestore(ebookId).catch(
+            () => null
+          );
+          if (fromCloud) {
+            pagesCount = await mountPdfBytes(fromCloud.bytes, true);
+          } else if (preferFallback) {
+            pagesCount = await loadFallbackPdf();
           } else {
-            let res = await fetch(
-              `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+            const token = await firebaseUser.getIdToken();
+            let fileRes = await fetch(
+              `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
               {
                 headers: { Authorization: `Bearer ${token}` },
                 cache: 'no-store',
               }
-            );
+            ).catch(() => null);
 
-            if (res.status === 401 || res.status === 403) {
+            if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
               const refreshed = await firebaseUser.getIdToken(true);
-              res = await fetch(
-                `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+              fileRes = await fetch(
+                `/api/reader/book-file?ebookId=${encodeURIComponent(ebookId)}`,
                 {
                   headers: { Authorization: `Bearer ${refreshed}` },
                   cache: 'no-store',
                 }
-              );
+              ).catch(() => null);
             }
 
-            if (!res.ok) {
-              if (fallbackEbook) {
-                pagesCount = await loadFallbackPdf();
-              } else if (res.status === 401 || res.status === 403) {
-                const body = (await res.json().catch(() => ({}))) as { error?: string };
-                onAccessRevoked(body.error || 'O teu acesso foi revogado.');
-                return;
-              } else {
-                throw new Error('Erro ao abrir o ficheiro PDF.');
-              }
+            if (fileRes?.ok) {
+              const buf = new Uint8Array(await fileRes.arrayBuffer());
+              pagesCount = await mountPdfBytes(buf, true);
+            } else if (fileRes && (fileRes.status === 401 || fileRes.status === 403)) {
+              const body = (await fileRes.json().catch(() => ({}))) as { error?: string };
+              onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+              return;
             } else {
-              const info = (await res.json()) as { totalPages: number };
-              pagesCount = info.totalPages || 1;
-              setUsingLocalDoc(false);
+              let res = await fetch(
+                `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+                {
+                  headers: { Authorization: `Bearer ${token}` },
+                  cache: 'no-store',
+                }
+              ).catch(() => null);
+
+              if (res && (res.status === 401 || res.status === 403)) {
+                const refreshed = await firebaseUser.getIdToken(true);
+                res = await fetch(
+                  `/api/reader/pdf-info?ebookId=${encodeURIComponent(ebookId)}`,
+                  {
+                    headers: { Authorization: `Bearer ${refreshed}` },
+                    cache: 'no-store',
+                  }
+                ).catch(() => null);
+              }
+
+              if (!res || !res.ok) {
+                if (res && (res.status === 401 || res.status === 403)) {
+                  const body = (await res.json().catch(() => ({}))) as { error?: string };
+                  onAccessRevoked(body.error || 'O teu acesso foi revogado.');
+                  return;
+                }
+                pagesCount = await loadFallbackPdf();
+              } else {
+                const info = (await res.json()) as { totalPages: number };
+                pagesCount = info.totalPages || 1;
+                setUsingLocalDoc(false);
+              }
             }
           }
         }
@@ -226,17 +247,6 @@ export function PdfReader({
         setInitialized(true);
       } catch (err) {
         if (!active) return;
-        if (fallbackEbook) {
-          try {
-            const pagesCount = await loadFallbackPdf();
-            if (!active) return;
-            setTotalPages(pagesCount);
-            setInitialized(true);
-            return;
-          } catch {
-            // Segue para erro técnico
-          }
-        }
         const msg =
           err instanceof Error ? err.message : 'Erro ao carregar PDF protegido.';
         if (onTechnicalError) {

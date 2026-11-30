@@ -16,6 +16,7 @@ import {
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { ACTIVATION_LINK_HOURS, GUARANTEE_DAYS } from '../config';
 import { db, storage } from './firebase';
+import { uploadEbookBinaryToFirestore } from './ebookStorage';
 import { handleFirestoreError, OperationType } from './firestoreError';
 import { saveBookBinaryToCache } from './localCache';
 import { generateOrderCode } from './whatsapp';
@@ -66,6 +67,8 @@ export function addDaysIso(isoDate: string, days: number): string {
   return d.toISOString();
 }
 
+let storageUnavailable = false;
+
 export async function compressCoverToDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -82,13 +85,22 @@ export async function compressCoverToDataUrl(file: Blob): Promise<string> {
           reject(new Error('Não foi possível processar a imagem.'));
           return;
         }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
         const scale = Math.max(targetW / img.width, targetH / img.height);
         const drawW = img.width * scale;
         const drawH = img.height * scale;
         const dx = (targetW - drawW) / 2;
         const dy = (targetH - drawH) / 2;
         ctx.drawImage(img, dx, dy, drawW, drawH);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+
+        let quality = 0.82;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        while (dataUrl.length > 270000 && quality > 0.35) {
+          quality = Number((quality - 0.1).toFixed(2));
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(dataUrl);
       };
       img.onerror = () => reject(new Error('Imagem inválida.'));
       img.src = String(reader.result);
@@ -104,6 +116,12 @@ export async function uploadCoverWithFallback(
   onProgress?: (pct: number) => void,
   fileNameHint?: string
 ): Promise<{ coverUrl: string; usedFallback: boolean; storageError?: string }> {
+  if (storageUnavailable) {
+    const fallbackUrl = await compressCoverToDataUrl(file);
+    onProgress?.(100);
+    return { coverUrl: fallbackUrl, usedFallback: true };
+  }
+
   const hint = fileNameHint || (file instanceof File ? file.name : 'capa.jpg');
   const ext = hint.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
   const contentType =
@@ -116,7 +134,7 @@ export async function uploadCoverWithFallback(
       const timeout = setTimeout(() => {
         task.cancel();
         reject(new Error('Tempo limite excedido ao contactar o Firebase Storage.'));
-      }, 6000);
+      }, 2500);
 
       task.on(
         'state_changed',
@@ -140,15 +158,13 @@ export async function uploadCoverWithFallback(
       );
     });
     return { coverUrl: url, usedFallback: false };
-  } catch (err) {
+  } catch {
+    storageUnavailable = true;
     const fallbackUrl = await compressCoverToDataUrl(file);
+    onProgress?.(100);
     return {
       coverUrl: fallbackUrl,
       usedFallback: true,
-      storageError:
-        err instanceof Error
-          ? err.message
-          : 'Firebase Storage indisponível para envio directo.',
     };
   }
 }
@@ -156,12 +172,13 @@ export async function uploadCoverWithFallback(
 export async function uploadPrivateEbookFile(
   ebookId: string,
   file: File,
+  uploaderUid: string,
   onProgress?: (pct: number) => void
 ): Promise<{
   filePath: string;
   fileType: EbookFileType;
+  firestoreSynced: boolean;
   storageUploaded: boolean;
-  storageWarning?: string;
 }> {
   const lower = file.name.toLowerCase();
   const fileType: EbookFileType | null = lower.endsWith('.pdf')
@@ -173,62 +190,74 @@ export async function uploadPrivateEbookFile(
   if (!fileType) {
     throw new Error('Formato inválido. Carrega apenas ficheiros PDF ou EPUB.');
   }
-  if (file.size > 100 * 1024 * 1024) {
-    throw new Error('O ficheiro excede o limite máximo de 100 MB.');
+  if (file.size === 0) {
+    throw new Error('O ficheiro seleccionado está vazio.');
+  }
+  if (file.size > 45_000_000) {
+    throw new Error(
+      'O ficheiro excede o limite de 45 MB suportado no cofre privado da nuvem.'
+    );
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const filePath = `ebooks_files/${ebookId}/${Date.now()}_${safeName}`;
-  const contentType =
+  const contentType: 'application/pdf' | 'application/epub+zip' =
     fileType === 'pdf' ? 'application/pdf' : 'application/epub+zip';
 
-  // Guarda uma cópia imediata na cache local do navegador para leitura instantânea sem depender do Storage
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+
+  // 1. Guarda na cache local IndexedDB v2 para leitura instantânea
   try {
-    const buffer = await file.arrayBuffer();
     await saveBookBinaryToCache({ ebookId, filePath }, buffer, contentType);
   } catch {
-    // Continua mesmo se o navegador bloquear IndexedDB
+    // Continua para envio obrigatório à base de dados
   }
 
-  const storageRef = ref(storage, filePath);
+  // 2. Persiste o binário real fragmentado no Firestore (/ebookFiles/{ebookId}/chunks)
+  await uploadEbookBinaryToFirestore({
+    ebookId,
+    filePath,
+    fileType,
+    mimeType: contentType,
+    bytes,
+    uploadedBy: uploaderUid,
+    onProgress,
+  });
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const task = uploadBytesResumable(storageRef, file, { contentType });
-      const timeout = setTimeout(() => {
-        task.cancel();
-        reject(new Error('Tempo limite excedido ao enviar para o Firebase Storage.'));
-      }, 8000);
+  // 3. Cópia opcional no Firebase Storage caso o bucket esteja provisionado
+  let storageUploaded = false;
+  if (!storageUnavailable) {
+    try {
+      const storageRef = ref(storage, filePath);
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(storageRef, file, { contentType });
+        const timeout = setTimeout(() => {
+          task.cancel();
+          reject(new Error('Storage timeout'));
+        }, 2500);
 
-      task.on(
-        'state_changed',
-        (snap) => {
-          const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
-          onProgress?.(pct);
-        },
-        (err) => {
-          clearTimeout(timeout);
-          reject(err);
-        },
-        () => {
-          clearTimeout(timeout);
-          resolve();
-        }
-      );
-    });
-    return { filePath, fileType, storageUploaded: true };
-  } catch (err) {
-    onProgress?.(100);
-    return {
-      filePath,
-      fileType,
-      storageUploaded: false,
-      storageWarning:
-        err instanceof Error
-          ? err.message
-          : 'Firebase Storage não está activo neste projecto.',
-    };
+        task.on(
+          'state_changed',
+          () => undefined,
+          (err) => {
+            clearTimeout(timeout);
+            reject(err);
+          },
+          () => {
+            clearTimeout(timeout);
+            resolve();
+          }
+        );
+      });
+      storageUploaded = true;
+    } catch {
+      storageUnavailable = true;
+    }
   }
+
+  onProgress?.(100);
+  return { filePath, fileType, firestoreSynced: true, storageUploaded };
 }
 
 export function subscribeAllEbooks(onData: (ebooks: Ebook[]) => void): () => void {

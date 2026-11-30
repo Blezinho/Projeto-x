@@ -24,6 +24,8 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store, private');
       res.json({
         authorized: true,
+        isAdmin: ctx.isAdmin,
+        isAdminPreview: ctx.isAdminPreview,
         watermarkLabel: ctx.email,
         fileType: ctx.ebook.fileType,
         title: ctx.ebook.title,

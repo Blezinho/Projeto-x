@@ -284,7 +284,7 @@ export function MarketplacePage() {
         }
         return b.item.book.ratingCount - a.item.book.ratingCount;
       }
-      return 0;
+      return b.item.createdAtMs - a.item.createdAtMs;
     });
 
     return matched.map((m) => m.item.book);
