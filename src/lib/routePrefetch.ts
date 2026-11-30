@@ -39,6 +39,9 @@ export const loadTermsPage = () =>
 export const loadPrivacyPage = () =>
   import('../pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage }));
 
+export const loadProfilePage = () =>
+  import('../pages/ProfilePage').then((m) => ({ default: m.ProfilePage }));
+
 const prefetched = new Set<string>();
 
 function runOnce(key: string, loader: () => Promise<unknown>): void {
@@ -78,5 +81,7 @@ export function prefetchRoute(path: string): void {
     runOnce('terms', loadTermsPage);
   } else if (path.startsWith('/privacidade')) {
     runOnce('privacy', loadPrivacyPage);
+  } else if (path.startsWith('/perfil')) {
+    runOnce('profile', loadProfilePage);
   }
 }

@@ -24,6 +24,7 @@ import { StarRating } from '../components/StarRating';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
 import { GUARANTEE_DAYS } from '../config';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { fetchEbookById, getCachedEbookById } from '../hooks/useEbooks';
 import { prefetchReader } from '../lib/routePrefetch';
 import { db } from '../lib/firebase';
@@ -63,6 +64,7 @@ export function EbookDetailPage() {
         : null;
 
   const { firebaseUser, profile, isAdmin, isEmailVerified } = useAuth();
+  const { t, language } = useLanguage();
   const navigate = useNavigate();
 
   const [ebook, setEbook] = useState<Ebook | null>(initialEbook);
@@ -267,13 +269,13 @@ export function EbookDetailPage() {
       setReviewMsg({
         type: 'success',
         text: myReview
-          ? 'A tua avaliação foi actualizada com sucesso.'
-          : 'Obrigado pela tua avaliação verificada!',
+          ? t('reviewUpdatedSuccess')
+          : t('reviewCreatedSuccess'),
       });
     } catch {
       setReviewMsg({
         type: 'error',
-        text: 'Não foi possível guardar a avaliação. Verifica se o teu acesso está activo.',
+        text: t('reviewSaveError'),
       });
     } finally {
       setSavingReview(false);
@@ -320,16 +322,16 @@ export function EbookDetailPage() {
   if (!ebook) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
-        <div className="bg-white rounded-2xl border border-[#D6E1E9] p-8">
-          <h1 className="text-xl font-bold text-[#152635]">E-book não encontrado</h1>
-          <p className="mt-2 text-sm text-[#526575]">
-            Este título pode ter sido removido ou o endereço está incorrecto.
+        <div className="bg-white dark:bg-[#16222E] rounded-2xl border border-[#D6E1E9] dark:border-[#243444] p-8">
+          <h1 className="text-xl font-bold text-[#152635] dark:text-white">{t('detailNotFoundTitle')}</h1>
+          <p className="mt-2 text-sm text-[#526575] dark:text-[#94A3B8]">
+            {t('detailNotFoundDesc')}
           </p>
           <Link
             to="/"
             className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
           >
-            Voltar ao marketplace
+            {t('backToMarketplace')}
           </Link>
         </div>
       </div>
@@ -363,7 +365,7 @@ export function EbookDetailPage() {
             className="inline-flex items-center gap-2 text-sm font-semibold text-[#006C98] dark:text-[#66C7F0] hover:text-[#005676]"
           >
             <ArrowLeft size={16} />
-            Voltar ao catálogo
+            {t('backToCatalog')}
           </Link>
 
           {isAdmin && (
@@ -373,7 +375,7 @@ export function EbookDetailPage() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#EAF7FD] dark:hover:bg-[#1C2C3B] text-xs font-semibold text-[#006C98] dark:text-[#66C7F0] transition-colors cursor-pointer"
             >
               {copiedSaleLink ? <Check size={14} /> : <Copy size={14} />}
-              {copiedSaleLink ? 'Link de venda copiado' : `Copiar link /v/${ebook.id}`}
+              {copiedSaleLink ? t('saleLinkCopied') : t('copySaleLink', { id: ebook.id })}
             </button>
           )}
         </div>
@@ -418,14 +420,14 @@ export function EbookDetailPage() {
             <div className="p-5 rounded-xl bg-[#F5F8FB] dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-[#526575] dark:text-[#94A6B8]">
-                  Direito de leitura na sua conta
+                  {t('readingRightsAccount')}
                 </p>
                 <p className="text-2xl font-bold text-[#152635] dark:text-white tabular-nums mt-0.5">
                   {formatMZN(ebook.price)}
                 </p>
                 <p className="text-xs text-[#526575] dark:text-[#94A6B8] mt-1 inline-flex items-center gap-1.5">
                   <ShieldCheck size={14} color="#217346" />
-                  Garantia de {GUARANTEE_DAYS} dias após activação · Pagamento via M-Pesa ou e-Mola
+                  {t('detailGuaranteeLine', { days: GUARANTEE_DAYS })}
                 </p>
               </div>
 
@@ -437,7 +439,7 @@ export function EbookDetailPage() {
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#217346] hover:bg-[#1a5c38] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
                 >
                   <BookOpen size={17} />
-                  Ler agora
+                  {t('libraryReadNow')}
                 </Link>
               ) : isAdmin ? (
                 <Link
@@ -447,7 +449,7 @@ export function EbookDetailPage() {
                   className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
                 >
                   <BookOpen size={17} />
-                  Pré-visualização do administrador
+                  {t('adminPreviewBtn')}
                 </Link>
               ) : pendingOrder ? (
                 <a
@@ -457,7 +459,7 @@ export function EbookDetailPage() {
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
                 >
                   <MessageCircle size={17} />
-                  Abrir WhatsApp
+                  {t('openWhatsapp')}
                   <ExternalLink size={14} />
                 </a>
               ) : (
@@ -467,7 +469,7 @@ export function EbookDetailPage() {
                   onClick={handleRequestAccess}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {requesting ? 'A criar pedido...' : 'Solicitar acesso'}
+                  {requesting ? t('creatingOrder') : t('requestAccess')}
                 </button>
               )}
             </div>
@@ -499,7 +501,7 @@ export function EbookDetailPage() {
               <div className="p-5 rounded-xl bg-white dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs text-[#526575] dark:text-[#94A6B8]">Código do pedido</p>
+                    <p className="text-xs text-[#526575] dark:text-[#94A6B8]">{t('orderCodeLabel')}</p>
                     <p className="text-lg font-bold text-[#152635] dark:text-white tabular-nums">
                       {pendingOrder.code}
                     </p>
@@ -512,16 +514,12 @@ export function EbookDetailPage() {
                     }}
                     className="inline-flex items-center px-3 py-1 rounded-lg border text-xs font-semibold"
                   >
-                    {pendingMeta.label}
+                    {t('orderStatusPending')}
                   </span>
                 </div>
 
                 <p className="text-sm text-[#526575] dark:text-[#94A6B8] leading-relaxed">
-                  O teu pedido foi registado com o preço de{' '}
-                  <strong className="text-[#152635] dark:text-white tabular-nums">
-                    {formatMZN(pendingOrder.agreedPrice)}
-                  </strong>
-                  . Toca no botão abaixo para abrir o WhatsApp do administrador e concluir o pagamento por M-Pesa ou e-Mola. Assim que o pagamento for confirmado, o e-book ficará disponível na tua biblioteca.
+                  {t('detailPendingInstructions', { price: formatMZN(pendingOrder.agreedPrice) })}
                 </p>
 
                 <div className="p-3 rounded-lg bg-[#F5F8FB] dark:bg-[#0F1922] border border-[#D6E1E9] dark:border-[#243444] text-xs text-[#152635] dark:text-[#E2EAF0] flex items-center justify-between gap-3">
@@ -532,7 +530,7 @@ export function EbookDetailPage() {
                     className="inline-flex items-center gap-1 text-[#006C98] dark:text-[#25A7E0] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedMsg ? <Check size={14} /> : <Copy size={14} />}
-                    {copiedMsg ? 'Copiada' : 'Copiar'}
+                    {copiedMsg ? t('copiedBtn') : t('copyBtn')}
                   </button>
                 </div>
 
@@ -544,7 +542,7 @@ export function EbookDetailPage() {
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold transition-colors whitespace-nowrap"
                   >
                     <MessageCircle size={16} />
-                    Enviar no WhatsApp
+                    {t('sendOnWhatsapp')}
                     <ExternalLink size={14} />
                   </a>
 
@@ -552,7 +550,7 @@ export function EbookDetailPage() {
                     to="/compras"
                     className="inline-flex items-center px-4 py-2.5 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] text-sm font-semibold text-[#152635] dark:text-white hover:bg-[#F5F8FB] dark:hover:bg-[#243444] transition-colors whitespace-nowrap"
                   >
-                    Ver em Compras
+                    {t('viewInOrders')}
                   </Link>
                 </div>
               </div>
@@ -567,7 +565,7 @@ export function EbookDetailPage() {
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-[#D6E1E9] dark:border-[#243444]">
             <h2 className="text-xl font-bold text-[#152635] dark:text-white">
-              Avaliações de leitores
+              {t('readerReviewsTitle')}
             </h2>
             <StarRating
               rating={ebook.ratingAvg}
@@ -585,18 +583,18 @@ export function EbookDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-[#152635] dark:text-white">
-                    {myReview ? 'Editar a tua avaliação' : 'Avaliar este e-book'}
+                    {myReview ? t('reviewEditTitle') : t('reviewWriteTitle')}
                   </h3>
                   <p className="text-xs text-[#526575] dark:text-[#94A6B8]">
-                    Como tens acesso activo, a tua opinião recebe o selo de compra verificada.
+                    {t('reviewVerifiedNote')}
                   </p>
                 </div>
                 <span className="text-sm font-semibold text-[#152635] dark:text-white tabular-nums">
-                  {reviewRating},0 de 5
+                  {t('reviewOutOfFive', { rating: reviewRating })}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Classificação de 1 a 5 estrelas">
+              <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t('reviewWriteTitle')}>
                 {[1, 2, 3, 4, 5].map((value) => {
                   const selected = value <= reviewRating;
                   return (
@@ -604,7 +602,7 @@ export function EbookDetailPage() {
                       key={value}
                       type="button"
                       onClick={() => setReviewRating(value)}
-                      aria-label={`${value} estrela${value > 1 ? 's' : ''}`}
+                      aria-label={`${value} / 5`}
                       aria-checked={reviewRating === value}
                       role="radio"
                       className="p-1 rounded-md hover:bg-white dark:hover:bg-[#243444] transition-colors cursor-pointer"
@@ -625,7 +623,7 @@ export function EbookDetailPage() {
                   htmlFor="review-comment"
                   className="block text-xs font-medium text-[#526575] dark:text-[#94A6B8] mb-1"
                 >
-                  Comentário (opcional)
+                  {t('reviewCommentLabel')}
                 </label>
                 <textarea
                   id="review-comment"
@@ -633,7 +631,7 @@ export function EbookDetailPage() {
                   maxLength={1200}
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="Partilha o que achaste da leitura para ajudar outros leitores..."
+                  placeholder={t('reviewCommentPlaceholder')}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#798B99] dark:border-[#34485B] bg-white dark:bg-[#0F1922] text-sm text-[#152635] dark:text-white focus:outline-none focus:border-[#006C98]"
                 />
               </div>
@@ -657,17 +655,17 @@ export function EbookDetailPage() {
                 className="px-5 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
               >
                 {savingReview
-                  ? 'A guardar...'
+                  ? t('profileSavingBtn')
                   : myReview
-                    ? 'Guardar alteração'
-                    : 'Publicar avaliação'}
+                    ? t('reviewSaveBtn')
+                    : t('reviewPublishBtn')}
               </button>
             </form>
           )}
 
           {reviews.length === 0 ? (
             <p className="py-6 text-sm text-[#526575] dark:text-[#94A6B8]">
-              Ainda não existem comentários públicos para este e-book. Leitores com acesso activo podem avaliar após a leitura.
+              {t('reviewEmpty')}
             </p>
           ) : (
             <div className="divide-y divide-[#D6E1E9] dark:divide-[#243444]">
@@ -681,12 +679,12 @@ export function EbookDetailPage() {
                       {rev.verified && (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-[#217346] dark:text-[#4ADE80]">
                           <CheckCircle2 size={13} />
-                          Compra verificada
+                          {t('reviewVerifiedBadge')}
                         </span>
                       )}
                     </div>
                     <span className="text-xs text-[#526575] dark:text-[#94A6B8]">
-                      {formatDateMZ(rev.updatedAt)}
+                      {formatDateMZ(rev.updatedAt, language)}
                     </span>
                   </div>
                   <div className="mt-1.5">

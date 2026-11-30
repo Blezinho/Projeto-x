@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { GUARANTEE_DAYS } from '../config';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { subscribeUserEntitlements } from '../lib/library';
 import { cancelPendingOrder, subscribeUserOrders } from '../lib/orders';
 import { createRefundRequest, subscribeUserRefunds } from '../lib/refunds';
@@ -26,6 +27,7 @@ import {
 
 export function OrdersPage() {
   const { firebaseUser, isEmailVerified, loading: authLoading } = useAuth();
+  const { t, language } = useLanguage();
   const [orders, setOrders] = useState<Order[]>([]);
   const [entitlements, setEntitlements] = useState<Entitlement[]>([]);
   const [refunds, setRefunds] = useState<Refund[]>([]);
@@ -135,16 +137,16 @@ export function OrdersPage() {
             <ShoppingBag size={22} color="#25A7E0" />
           </div>
           <h1 className="text-2xl font-bold text-[#152635] dark:text-white">
-            Histórico de compras
+            {t('ordersTitle')}
           </h1>
           <p className="mt-2 text-sm text-[#526575] dark:text-[#94A6B8]">
-            Inicia sessão para acompanhar os teus pedidos, códigos M-Pesa/e-Mola e prazos de garantia.
+            {t('ordersSignInDesc')}
           </p>
           <Link
             to="/entrar?next=/compras"
             className="mt-6 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
           >
-            Entrar na conta
+            {t('signInAccount')}
           </Link>
         </div>
       </div>
@@ -157,17 +159,17 @@ export function OrdersPage() {
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-[28px] font-bold text-[#152635] dark:text-white">
-              Histórico de compras
+              {t('ordersTitle')}
             </h1>
             <p className="text-sm text-[#526575] dark:text-[#94A6B8] mt-1">
-              Acompanha os teus pedidos de acesso, confirmações M-Pesa/e-Mola e garantia de {GUARANTEE_DAYS} dias.
+              {t('ordersSubtitle', { days: GUARANTEE_DAYS })}
             </p>
           </div>
           <Link
             to="/"
             className="inline-flex items-center justify-center px-4 py-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1D2B3A] text-sm font-semibold text-[#152635] dark:text-white whitespace-nowrap shrink-0"
           >
-            Explorar catálogo
+            {t('exploreCatalog')}
           </Link>
         </div>
 
@@ -188,22 +190,30 @@ export function OrdersPage() {
         {orders.length === 0 ? (
           <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-10 text-center">
             <h2 className="text-lg font-bold text-[#152635] dark:text-white">
-              Ainda não fizeste nenhum pedido
+              {t('ordersEmptyTitle')}
             </h2>
             <p className="mt-1.5 text-sm text-[#526575] dark:text-[#94A6B8]">
-              Escolhe um e-book no catálogo e toca em “Solicitar acesso” para iniciar o pagamento por M-Pesa ou e-Mola.
+              {t('ordersEmptyDesc')}
             </p>
             <Link
               to="/"
               className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
             >
-              Ver e-books
+              {t('seeEbooks')}
             </Link>
           </div>
         ) : (
           <div className="space-y-4">
             {orders.map((order) => {
               const meta = ORDER_STATUS_META[order.status];
+              const statusLabel =
+                order.status === 'pending'
+                  ? t('orderStatusPending')
+                  : order.status === 'confirmed'
+                    ? t('orderStatusConfirmed')
+                    : order.status === 'cancelled'
+                      ? t('orderStatusCancelled')
+                      : t('orderStatusRefunded');
               const whatsappUrl = buildMarketplaceWhatsAppUrl({
                 ebookTitle: order.ebookTitle,
                 price: order.agreedPrice,
@@ -233,12 +243,12 @@ export function OrdersPage() {
                           {order.code}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{formatDateMZ(order.createdAt)}</span>
+                        <span>{formatDateMZ(order.createdAt, language)}</span>
                         <span aria-hidden="true">·</span>
                         <span>
                           {order.origin === 'marketplace'
-                            ? 'Marketplace'
-                            : 'Link WhatsApp'}
+                            ? t('navMarketplace')
+                            : t('orderOriginWhatsapp')}
                         </span>
                       </div>
 
@@ -263,7 +273,7 @@ export function OrdersPage() {
                         }}
                         className="inline-flex items-center px-3 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap"
                       >
-                        {meta.label}
+                        {statusLabel}
                       </span>
 
                       {order.payment && (
@@ -280,7 +290,7 @@ export function OrdersPage() {
                   {order.status === 'pending' && (
                     <div className="mt-4 pt-4 border-t border-[#D6E1E9] dark:border-[#243444] flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-[#526575] dark:text-[#94A6B8]">
-                        Envia o código <strong className="text-[#152635] dark:text-white">{order.code}</strong> pelo WhatsApp para combinar o pagamento.
+                        {t('orderSendCodeHint', { code: order.code })}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -291,7 +301,7 @@ export function OrdersPage() {
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                         >
                           <MessageCircle size={15} />
-                          Pagar no WhatsApp
+                          {t('payOnWhatsapp')}
                           <ExternalLink size={12} />
                         </a>
 
@@ -303,8 +313,8 @@ export function OrdersPage() {
                         >
                           <XCircle size={14} />
                           {cancellingId === order.id
-                            ? 'A cancelar...'
-                            : 'Cancelar pedido'}
+                            ? t('cancellingOrder')
+                            : t('cancelOrder')}
                         </button>
                       </div>
                     </div>
@@ -318,16 +328,18 @@ export function OrdersPage() {
                             <p className="text-xs text-[#526575] dark:text-[#94A6B8] inline-flex items-center gap-1.5">
                               <ShieldCheck size={14} color="#217346" />
                               <span>
-                                Garantia de {GUARANTEE_DAYS} dias:{' '}
+                                {t('orderGuaranteeDaysLabel', { days: GUARANTEE_DAYS })}{' '}
                                 <strong className="text-[#152635] dark:text-white">
-                                  até {formatDateMZ(ent.guaranteeEndsAt)}
+                                  {t('orderGuaranteeUntil', {
+                                    date: formatDateMZ(ent.guaranteeEndsAt, language),
+                                  })}
                                 </strong>
-                                {!withinGuarantee && ' (prazo expirado)'}
+                                {!withinGuarantee && ` ${t('orderGuaranteeExpired')}`}
                               </span>
                             </p>
                           ) : (
                             <p className="text-xs text-[#217346] dark:text-[#4ADE80] font-medium">
-                              Pagamento confirmado. O acesso fica disponível na tua biblioteca.
+                              {t('orderConfirmedLibraryNote')}
                             </p>
                           )}
                         </div>
@@ -338,7 +350,7 @@ export function OrdersPage() {
                               to="/biblioteca"
                               className="inline-flex items-center px-3.5 py-2 rounded-lg bg-[#EAF7FD] dark:bg-[#1A2D3D] text-[#006C98] dark:text-[#25A7E0] hover:bg-[#D6EEF9] text-xs font-semibold transition-colors whitespace-nowrap"
                             >
-                              Ir para a biblioteca
+                              {t('goToLibrary')}
                             </Link>
                           )}
 
@@ -354,7 +366,7 @@ export function OrdersPage() {
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] text-xs font-semibold text-[#152635] dark:text-white hover:bg-[#F5F8FB] dark:hover:bg-[#1D2B3A] transition-colors cursor-pointer"
                             >
                               <RotateCcw size={13} />
-                              Pedir devolução
+                              {t('requestRefund')}
                             </button>
                           )}
                         </div>
@@ -363,14 +375,14 @@ export function OrdersPage() {
                       {refundOrderId === order.id && (
                         <div className="p-4 rounded-xl bg-[#F5F8FB] dark:bg-[#1D2B3A] border border-[#D6E1E9] dark:border-[#2C3E50] space-y-3">
                           <p className="text-xs text-[#526575] dark:text-[#94A6B8] leading-relaxed">
-                            Estás dentro do prazo de garantia de {GUARANTEE_DAYS} dias. Indica o motivo (opcional) para o administrador processar o reembolso por M-Pesa ou e-Mola.
+                            {t('refundPromptDesc', { days: GUARANTEE_DAYS })}
                           </p>
                           <textarea
                             rows={2}
                             maxLength={800}
                             value={refundReason}
                             onChange={(e) => setRefundReason(e.target.value)}
-                            placeholder="Motivo do pedido de devolução (opcional)..."
+                            placeholder={t('refundReasonPlaceholder')}
                             className="w-full px-3 py-2 rounded-lg border border-[#798B99] dark:border-[#34485B] bg-white dark:bg-[#0F1922] text-sm text-[#152635] dark:text-white"
                           />
                           <div className="flex flex-wrap gap-2">
@@ -381,15 +393,15 @@ export function OrdersPage() {
                               className="px-4 py-2 rounded-lg bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                             >
                               {submittingRefund
-                                ? 'A enviar...'
-                                : 'Enviar pedido de devolução'}
+                                ? t('sendingLabel')
+                                : t('sendRefundRequest')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setRefundOrderId(null)}
                               className="px-3.5 py-2 rounded-lg border border-[#D6E1E9] dark:border-[#2C3E50] bg-white dark:bg-[#16222E] text-xs font-semibold text-[#526575] dark:text-[#94A6B8] cursor-pointer"
                             >
-                              Cancelar
+                              {t('cancelBtn')}
                             </button>
                           </div>
                         </div>
@@ -407,14 +419,18 @@ export function OrdersPage() {
                         >
                           <p className="font-semibold">
                             {refund.status === 'pending'
-                              ? 'Devolução solicitada — A aguardar análise'
+                              ? t('refundStatusPending')
                               : refund.status === 'completed'
-                                ? `Reembolsado · Ref.: ${refund.refundReference || 'confirmado'}`
-                                : 'Pedido de devolução recusado'}
+                                ? t('refundStatusCompleted', {
+                                    ref: refund.refundReference || 'OK',
+                                  })
+                                : t('refundStatusRejected')}
                           </p>
                           <p className="mt-0.5">
-                            Solicitado em {formatDateMZ(refund.requestedAt)}
-                            {refund.reason ? ` · Motivo: ${refund.reason}` : ''}
+                            {t('refundRequestedOn', {
+                              date: formatDateMZ(refund.requestedAt, language),
+                            })}
+                            {refund.reason ? ` · ${t('refundReasonPrefix')} ${refund.reason}` : ''}
                           </p>
                         </div>
                       )}

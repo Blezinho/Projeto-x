@@ -9,9 +9,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 export function Header() {
   const { firebaseUser, profile, isAdmin, signOut } = useAuth();
+  const { t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -20,16 +23,16 @@ export function Header() {
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
 
   const signedInNavItems = [
-    { to: '/', label: 'Marketplace' },
-    { to: '/biblioteca', label: 'Minha biblioteca' },
-    { to: '/compras', label: 'Compras' },
+    { to: '/', label: t('navMarketplace') },
+    { to: '/biblioteca', label: t('navLibrary') },
+    { to: '/compras', label: t('navOrdersShort') },
   ];
 
   const publicNavItems = [
-    { href: '/#como-funciona', label: 'Como funciona' },
-    { href: '/#pagamentos', label: 'Pagamentos' },
-    { href: '/#faq', label: 'Dúvidas' },
-    { to: '/termos', label: 'Termos' },
+    { href: '/#como-funciona', label: t('navHowItWorks') },
+    { href: '/#pagamentos', label: t('navPayments') },
+    { href: '/#faq', label: t('navFaq') },
+    { to: '/termos', label: t('navTermsShort') },
   ];
 
   async function handleSignOut() {
@@ -40,7 +43,7 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-[#D6E1E9]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
         {/* Zona 1: Logótipo */}
         <Link
           to="/"
@@ -82,7 +85,7 @@ export function Header() {
                   }`}
                 >
                   <ShieldCheck size={15} />
-                  Painel admin
+                  {t('navAdminPanel')}
                 </Link>
               )}
             </>
@@ -113,21 +116,26 @@ export function Header() {
           )}
         </nav>
 
-        {/* Zona 3: Acções principais */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zona 3: Idioma + Acções principais */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <LanguageSwitcher compact darkSurface={false} />
+
           {firebaseUser ? (
             <div className="hidden md:flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[#152635] max-w-[180px] truncate">
+              <Link
+                to="/perfil"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#152635] hover:text-[#006C98] max-w-[180px] truncate"
+              >
                 <UserIcon size={16} color="#25A7E0" className="shrink-0" />
                 <span className="truncate">{profile?.name || firebaseUser.email}</span>
-              </span>
+              </Link>
               <button
                 type="button"
                 onClick={handleSignOut}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D6E1E9] text-sm font-semibold text-[#152635] hover:bg-[#F5F8FB] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogOut size={15} />
-                Sair
+                {t('navSignOut')}
               </button>
             </div>
           ) : (
@@ -136,13 +144,13 @@ export function Header() {
                 to="/entrar"
                 className="inline-flex items-center justify-center px-4 py-2 rounded-lg border border-[#D6E1E9] bg-white hover:bg-[#F5F8FB] text-[#152635] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                Entrar
+                {t('navSignIn')}
               </Link>
               <Link
                 to="/entrar?modo=criar"
                 className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                Criar conta
+                {t('navSignUp')}
               </Link>
             </div>
           )}
@@ -151,8 +159,8 @@ export function Header() {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
-            className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-[#D6E1E9] text-[#152635] hover:bg-[#F5F8FB] cursor-pointer"
+            aria-label={mobileOpen ? t('closeMenu') : t('openMenu')}
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#D6E1E9] text-[#152635] hover:bg-[#F5F8FB] cursor-pointer"
           >
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -182,6 +190,17 @@ export function Header() {
                     </Link>
                   );
                 })}
+                <Link
+                  to="/perfil"
+                  onClick={() => setMobileOpen(false)}
+                  className={`px-3 py-2.5 rounded-lg text-[15px] font-medium ${
+                    isActive('/perfil')
+                      ? 'bg-[#EAF7FD] text-[#006C98]'
+                      : 'text-[#152635] hover:bg-[#F5F8FB]'
+                  }`}
+                >
+                  {t('navProfile')}
+                </Link>
                 {isAdmin && (
                   <Link
                     to="/admin"
@@ -193,7 +212,7 @@ export function Header() {
                     }`}
                   >
                     <ShieldCheck size={16} />
-                    Painel admin
+                    {t('navAdminPanel')}
                   </Link>
                 )}
               </>
@@ -227,7 +246,7 @@ export function Header() {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#152635] truncate">
-                    {profile?.name || 'Minha conta'}
+                    {profile?.name || t('navProfile')}
                   </p>
                   <p className="text-xs text-[#526575] truncate">
                     {firebaseUser.email}
@@ -238,7 +257,7 @@ export function Header() {
                   onClick={handleSignOut}
                   className="px-4 py-2 rounded-lg border border-[#D6E1E9] text-sm font-semibold text-[#152635] hover:bg-[#F5F8FB] shrink-0 cursor-pointer"
                 >
-                  Sair
+                  {t('navSignOut')}
                 </button>
               </div>
             ) : (
@@ -248,14 +267,14 @@ export function Header() {
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-[#D6E1E9] text-[#152635] text-sm font-semibold"
                 >
-                  Entrar
+                  {t('navSignIn')}
                 </Link>
                 <Link
                   to="/entrar?modo=criar"
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
                 >
-                  Criar conta
+                  {t('navSignUp')}
                 </Link>
               </div>
             )}

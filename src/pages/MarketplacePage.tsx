@@ -1,24 +1,36 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   BookMarked,
   BookOpen,
   CheckCircle2,
   Search,
-  ShieldCheck,
-  Smartphone,
+  UserRound,
   X,
 } from 'lucide-react';
 import { EbookCover } from '../components/EbookCover';
 import { LandingPage } from '../components/LandingPage';
 import { StarRating } from '../components/StarRating';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { usePublishedEbooks } from '../hooks/useEbooks';
-import { subscribeUserActiveEntitlements } from '../lib/library';
-import { prefetchEbookDetail, prefetchLibrary } from '../lib/routePrefetch';
-import { Ebook, formatMZN } from '../types';
+import { getGreetingPeriod } from '../lib/i18n';
+import {
+  subscribeUserActiveEntitlements,
+  subscribeUserReadingProgress,
+} from '../lib/library';
+import { resolveCoverPreset } from '../lib/profileMedia';
+import {
+  prefetchEbookDetail,
+  prefetchLibrary,
+  prefetchReader,
+  prefetchRoute,
+} from '../lib/routePrefetch';
+import { Ebook, formatMZN, ReadingProgress } from '../types';
 
 type SortTab = 'niche' | 'bestsellers' | 'recent' | 'top_rated';
+const ALL_NICHES_KEY = '__ALL__';
 
 function normalizeSearchText(value: string): string {
   return value
@@ -140,23 +152,30 @@ export function MarketplacePage() {
     loading: authLoading,
     hasSessionHint,
   } = useAuth();
+  const { t, locale } = useLanguage();
   const { ebooks, loading } = usePublishedEbooks();
   const [ownedIds, setOwnedIds] = useState<Set<string>>(new Set());
+  const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const deferredQuery = useDeferredValue(searchQuery);
   const [activeTab, setActiveTab] = useState<SortTab>('niche');
-  const [selectedNiche, setSelectedNiche] = useState<string>('Todos');
+  const [selectedNiche, setSelectedNiche] = useState<string>(ALL_NICHES_KEY);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!firebaseUser) {
       setOwnedIds(new Set());
+      setProgressMap({});
       return;
     }
-    const unsub = subscribeUserActiveEntitlements(firebaseUser.uid, (list) => {
+    const unsubEnt = subscribeUserActiveEntitlements(firebaseUser.uid, (list) => {
       setOwnedIds(new Set(list.map((e) => e.ebookId)));
     });
-    return () => unsub();
+    const unsubProg = subscribeUserReadingProgress(firebaseUser.uid, setProgressMap);
+    return () => {
+      unsubEnt();
+      unsubProg();
+    };
   }, [firebaseUser]);
 
   // Atalho "/" no teclado para focar instantaneamente a pesquisa
@@ -183,10 +202,10 @@ export function MarketplacePage() {
 
   const niches = useMemo(() => {
     const unique = Array.from(new Set(ebooks.map((b) => b.niche))).sort((a, b) =>
-      a.localeCompare(b, 'pt')
+      a.localeCompare(b, locale)
     );
-    return ['Todos', ...unique];
-  }, [ebooks]);
+    return [ALL_NICHES_KEY, ...unique];
+  }, [ebooks, locale]);
 
   const indexedEbooks = useMemo<IndexedEbook[]>(
     () =>
@@ -213,11 +232,10 @@ export function MarketplacePage() {
     const matched: Array<{ item: IndexedEbook; score: number }> = [];
 
     for (const item of indexedEbooks) {
-      // Quando há pesquisa activa, procura em todos os nichos para não esconder resultados relevantes
       if (
         !hasSearchQuery &&
         activeTab === 'niche' &&
-        selectedNiche !== 'Todos' &&
+        selectedNiche !== ALL_NICHES_KEY &&
         item.book.niche !== selectedNiche
       ) {
         continue;
@@ -279,16 +297,37 @@ export function MarketplacePage() {
     selectedNiche,
   ]);
 
+  const lastReadEntry = useMemo(() => {
+    if (ownedIds.size === 0 || ebooks.length === 0) return null;
+    const ebookById = new Map(ebooks.map((b) => [b.id, b]));
+    let best: { ebook: Ebook; percent: number; updatedAtMs: number } | null = null;
+
+    for (const prog of Object.values(progressMap)) {
+      if (!ownedIds.has(prog.ebookId)) continue;
+      const book = ebookById.get(prog.ebookId);
+      if (!book) continue;
+      const updatedAtMs = new Date(prog.updatedAt).getTime() || 0;
+      if (!best || updatedAtMs > best.updatedAtMs) {
+        best = { ebook: book, percent: prog.percent, updatedAtMs };
+      }
+    }
+
+    if (best) return best;
+
+    const firstOwned = ebooks.find((b) => ownedIds.has(b.id));
+    return firstOwned ? { ebook: firstOwned, percent: 0, updatedAtMs: 0 } : null;
+  }, [ownedIds, ebooks, progressMap]);
+
   const tabs: { id: SortTab; label: string }[] = [
-    { id: 'niche', label: 'Por nicho' },
-    { id: 'bestsellers', label: 'Mais vendidos' },
-    { id: 'recent', label: 'Recentes' },
-    { id: 'top_rated', label: 'Mais bem classificados' },
+    { id: 'niche', label: t('tabNiche') },
+    { id: 'bestsellers', label: t('tabBestsellers') },
+    { id: 'recent', label: t('tabRecent') },
+    { id: 'top_rated', label: t('tabTopRated') },
   ];
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
-    (activeTab === 'niche' && selectedNiche !== 'Todos');
+    (activeTab === 'niche' && selectedNiche !== ALL_NICHES_KEY);
 
   // Visitante sem sessão anterior vê a LandingPage imediatamente sem esperar pelo Firebase Auth
   if (authLoading && !hasSessionHint) {
@@ -310,52 +349,132 @@ export function MarketplacePage() {
     return <LandingPage />;
   }
 
+  const displayName =
+    profile?.name?.trim() ||
+    firebaseUser.displayName?.trim() ||
+    firebaseUser.email?.split('@')[0] ||
+    t('readerDefaultName');
+  const firstName = displayName.split(/\s+/)[0] || displayName;
+  const period = getGreetingPeriod();
+  const greetingText =
+    period === 'morning'
+      ? t('greetingMorning', { name: firstName })
+      : period === 'afternoon'
+        ? t('greetingAfternoon', { name: firstName })
+        : t('greetingEvening', { name: firstName });
+
+  const avatarSrc = profile?.avatarUrl || firebaseUser.photoURL || undefined;
+  const initials = displayName.slice(0, 2).toUpperCase();
+  const coverPreset = resolveCoverPreset(profile?.coverPhotoUrl);
+  const hasCustomCoverImage = Boolean(profile?.coverPhotoUrl && !coverPreset);
+  const needsProfileCompletion = !profile?.fullName || !profile?.birthDate;
+
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Cartão compacto de boas-vindas com atalho directo para a biblioteca */}
-      <section className="rounded-[20px] bg-white dark:bg-[#16222E] border border-[#D6E1E9]/80 dark:border-[#243444] shadow-sm px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
-          <div className="max-w-2xl">
-            <h1 className="text-lg sm:text-2xl font-bold text-[#152635] dark:text-[#F1F5F9] leading-tight tracking-tight">
-              Olá, {profile?.name || 'leitor'}! Descobre e-books para ler em qualquer dispositivo
-            </h1>
-            <p className="mt-1 text-xs sm:text-sm text-[#526575] dark:text-[#94A3B8] leading-relaxed">
-              Pagamento rápido via M-Pesa ou e-Mola (MZN) e leitura protegida na tua biblioteca.
-            </p>
+      {/* Boas-vindas editorial leve e personalizada */}
+      <section className="rounded-[20px] bg-white dark:bg-[#16222E] border border-[#D6E1E9]/90 dark:border-[#243444] shadow-xs overflow-hidden">
+        {hasCustomCoverImage && (
+          <div className="relative h-20 sm:h-24 w-full overflow-hidden border-b border-[#D6E1E9]/70 dark:border-[#243444]">
+            <img
+              src={profile?.coverPhotoUrl}
+              alt=""
+              className="w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#152635]/35 via-transparent to-transparent" />
+          </div>
+        )}
+        {!hasCustomCoverImage && (
+          <div
+            className="h-1.5 w-full"
+            style={{
+              background: coverPreset?.previewStyle || '#006C98',
+            }}
+            aria-hidden="true"
+          />
+        )}
+
+        <div className="px-4 py-4 sm:px-6 sm:py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <Link
+              to="/perfil"
+              onMouseEnter={() => prefetchRoute('/perfil')}
+              onPointerDown={() => prefetchRoute('/perfil')}
+              aria-label={t('navProfile')}
+              className="w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[#D6E1E9] dark:border-[#2C3E50] bg-[#EAF7FD] dark:bg-[#1C2C3B] text-[#006C98] dark:text-[#66C7F0] flex items-center justify-center font-bold text-sm hover:opacity-90 transition-opacity"
+            >
+              {avatarSrc ? (
+                <img
+                  src={avatarSrc}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initials
+              )}
+            </Link>
+
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-bold text-[#152635] dark:text-[#F1F5F9] leading-tight tracking-tight truncate">
+                {greetingText}
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-[#526575] dark:text-[#94A3B8] leading-relaxed">
+                {lastReadEntry ? t('welcomeSubtitleWithBook') : t('welcomeSubtitleNew')}
+              </p>
+              <p className="mt-1.5 text-[11px] font-medium text-[#798B99] dark:text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{t('paymentMeta')}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t('protectedMeta')}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t('guaranteeMeta')}</span>
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {lastReadEntry && (
+              <Link
+                to={`/ler/${lastReadEntry.ebook.id}`}
+                onMouseEnter={prefetchReader}
+                onPointerDown={prefetchReader}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold transition-colors max-w-[260px]"
+              >
+                <BookOpen size={14} className="shrink-0" />
+                <span className="truncate">
+                  {lastReadEntry.percent > 0
+                    ? `${t('continueReading')} (${lastReadEntry.percent}%)`
+                    : t('continueReading')}
+                </span>
+                <ArrowRight size={13} className="shrink-0" />
+              </Link>
+            )}
+
             {ownedIds.size > 0 && (
               <Link
                 to="/biblioteca"
                 onMouseEnter={prefetchLibrary}
                 onPointerDown={prefetchLibrary}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/30 text-[#006C98] dark:text-[#66C7F0] border border-[#25A7E0]/30 text-xs font-semibold hover:bg-[#D9F0FB] dark:hover:bg-[#006C98]/45 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F8FB] dark:bg-[#0D1720] text-[#152635] dark:text-[#F1F5F9] border border-[#D6E1E9] dark:border-[#243444] hover:border-[#006C98] text-xs font-semibold transition-colors whitespace-nowrap"
               >
-                <BookMarked size={14} />
-                Minha biblioteca ({ownedIds.size})
+                <BookMarked size={14} className="text-[#006C98] dark:text-[#66C7F0]" />
+                {t('openLibrary')} ({ownedIds.size})
               </Link>
             )}
-            <div className="hidden sm:flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-[#526575] dark:text-[#94A3B8]">
-              <span className="inline-flex items-center gap-1.5">
-                <Smartphone size={14} color="#25A7E0" />
-                M-Pesa e e-Mola
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <BookOpen size={14} color="#25A7E0" />
-                Leitura protegida
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={14} color="#217346" />
-                Garantia de 7 dias
-              </span>
-            </div>
+
+            <Link
+              to="/perfil"
+              onMouseEnter={() => prefetchRoute('/perfil')}
+              onPointerDown={() => prefetchRoute('/perfil')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F8FB] dark:bg-[#0D1720] text-[#526575] dark:text-[#CBD5E1] border border-[#D6E1E9] dark:border-[#243444] hover:text-[#152635] dark:hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              <UserRound size={14} />
+              {needsProfileCompletion ? t('completeProfileHint') : t('editProfile')}
+            </Link>
           </div>
         </div>
       </section>
 
       {/* Barra de pesquisa dinâmica e filtros */}
-      <section className="rounded-[20px] bg-white dark:bg-[#16222E] border border-[#D6E1E9]/80 dark:border-[#243444] shadow-sm p-3.5 sm:p-4 space-y-3">
+      <section className="rounded-[20px] bg-white dark:bg-[#16222E] border border-[#D6E1E9]/90 dark:border-[#243444] shadow-xs p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="relative w-full lg:max-w-lg">
             <Search
@@ -377,8 +496,8 @@ export function MarketplacePage() {
                   setSearchQuery('');
                 }
               }}
-              placeholder="Pesquisar por título ou autor..."
-              aria-label="Pesquisar e-books por título ou autor"
+              placeholder={t('searchPlaceholder')}
+              aria-label={t('searchAria')}
               className="w-full min-h-[46px] pl-10 pr-12 py-2.5 bg-[#F5F8FB] dark:bg-[#0D1720] rounded-full border border-[#D6E1E9] dark:border-[#243444] text-[#152635] dark:text-[#F1F5F9] text-sm placeholder:text-[#526575] dark:placeholder:text-[#94A3B8] focus:outline-none focus:border-[#006C98] focus:ring-2 focus:ring-[#25A7E0]/20 transition-colors"
             />
             {searchQuery ? (
@@ -388,7 +507,7 @@ export function MarketplacePage() {
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                aria-label="Limpar pesquisa"
+                aria-label={t('clearSearch')}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-[#526575] dark:text-[#94A3B8] hover:text-[#152635] dark:hover:text-white hover:bg-[#E2ECF3] dark:hover:bg-[#1C2C3B] transition-colors cursor-pointer"
               >
                 <X size={16} />
@@ -406,7 +525,7 @@ export function MarketplacePage() {
           <div
             className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0"
             role="tablist"
-            aria-label="Ordenar catálogo"
+            aria-label={t('sortAria')}
           >
             {tabs.map((tab) => {
               const selected = activeTab === tab.id;
@@ -448,7 +567,7 @@ export function MarketplacePage() {
                       : 'bg-[#F5F8FB] dark:bg-[#0D1720] text-[#526575] dark:text-[#94A3B8] border border-[#D6E1E9] dark:border-[#243444] hover:text-[#152635] dark:hover:text-white'
                   }`}
                 >
-                  {niche}
+                  {niche === ALL_NICHES_KEY ? t('allNiches') : niche}
                 </button>
               );
             })}
@@ -464,19 +583,19 @@ export function MarketplacePage() {
               {hasSearchQuery ? (
                 <>
                   {filteredEbooks.length === 1
-                    ? '1 resultado encontrado'
-                    : `${filteredEbooks.length} resultados encontrados`}
-                  {` para “${searchQuery.trim()}”`}
-                  {activeTab === 'niche' && selectedNiche !== 'Todos'
-                    ? ' · em todo o catálogo'
+                    ? t('resultsOne')
+                    : t('resultsMany', { count: filteredEbooks.length })}{' '}
+                  {t('resultsFor', { query: searchQuery.trim() })}
+                  {activeTab === 'niche' && selectedNiche !== ALL_NICHES_KEY
+                    ? ` · ${t('inAllCatalog')}`
                     : ''}
                 </>
               ) : (
                 <>
                   {filteredEbooks.length === 1
-                    ? '1 e-book no catálogo'
-                    : `${filteredEbooks.length} e-books no catálogo`}
-                  {activeTab === 'niche' && selectedNiche !== 'Todos'
+                    ? t('catalogCountOne')
+                    : t('catalogCountMany', { count: filteredEbooks.length })}
+                  {activeTab === 'niche' && selectedNiche !== ALL_NICHES_KEY
                     ? ` · ${selectedNiche}`
                     : ''}
                 </>
@@ -487,12 +606,12 @@ export function MarketplacePage() {
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
-                  setSelectedNiche('Todos');
+                  setSelectedNiche(ALL_NICHES_KEY);
                 }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#006C98] dark:text-[#66C7F0] hover:underline cursor-pointer"
               >
                 <X size={13} />
-                Limpar filtros
+                {t('clearFilters')}
               </button>
             )}
           </div>
@@ -517,27 +636,23 @@ export function MarketplacePage() {
         ) : filteredEbooks.length === 0 ? (
           <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-8 sm:p-10 text-center">
             <h2 className="text-lg font-bold text-[#152635] dark:text-[#F1F5F9]">
-              {ebooks.length === 0
-                ? 'Ainda não há e-books publicados'
-                : 'Nenhum e-book encontrado'}
+              {ebooks.length === 0 ? t('noPublishedEbooks') : t('noSearchMatches')}
             </h2>
             <p className="mt-1.5 text-sm text-[#526575] dark:text-[#94A3B8]">
-              {ebooks.length === 0
-                ? 'O catálogo será actualizado assim que os primeiros títulos forem publicados.'
-                : 'Tenta pesquisar outro título ou autor, ou limpa os filtros para ver todo o catálogo.'}
+              {ebooks.length === 0 ? t('noPublishedHint') : t('noSearchHint')}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-3">
-              {(searchQuery || selectedNiche !== 'Todos') && (
+              {(searchQuery || selectedNiche !== ALL_NICHES_KEY) && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
-                    setSelectedNiche('Todos');
+                    setSelectedNiche(ALL_NICHES_KEY);
                     searchInputRef.current?.focus();
                   }}
                   className="px-4 py-2 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
-                  Limpar pesquisa
+                  {t('clearSearch')}
                 </button>
               )}
               {isAdmin && ebooks.length === 0 && (
@@ -545,7 +660,7 @@ export function MarketplacePage() {
                   to="/admin?sec=ebooks-new"
                   className="px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] text-[#006C98] dark:text-[#66C7F0] hover:bg-[#EAF7FD] dark:hover:bg-[#1C2C3B] text-sm font-semibold"
                 >
-                  Publicar primeiro e-book
+                  {t('publishFirstEbook')}
                 </Link>
               )}
             </div>
@@ -576,7 +691,7 @@ export function MarketplacePage() {
                     {isOwned && (
                       <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#217346] text-white text-[10px] font-semibold shadow-xs">
                         <CheckCircle2 size={10} />
-                        Na biblioteca
+                        {t('inLibraryBadge')}
                       </span>
                     )}
                   </div>

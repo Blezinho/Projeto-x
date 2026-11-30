@@ -9,33 +9,105 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { GUARANTEE_DAYS } from '../config';
+import { useLanguage } from '../contexts/LanguageContext';
+import { SupportedLanguage } from '../types';
 
-const FAQ_ITEMS = [
-  {
-    q: 'Preciso de cartão bancário internacional para comprar?',
-    a: 'Não. Todos os direitos de leitura na Pagefy são pagos em meticais (MZN) por M-Pesa ou e-Mola, combinando directamente pelo nosso WhatsApp oficial.',
-  },
-  {
-    q: 'Como recebo o e-book depois de pagar?',
-    a: 'Assim que o administrador confirma a transacção M-Pesa ou e-Mola, o título aparece de imediato na secção “Minha biblioteca” da tua conta. Se comprares antes de criar conta, recebes um link único de activação válido por 48 horas.',
-  },
-  {
-    q: 'Posso ler no telemóvel e continuar no computador?',
-    a: 'Sim. O direito de leitura fica associado à tua conta Pagefy. Podes entrar no telemóvel, tablet ou computador e retomar exactamente da página ou passagem onde paraste.',
-  },
-  {
-    q: `Como funciona a garantia de ${GUARANTEE_DAYS} dias?`,
-    a: `Durante ${GUARANTEE_DAYS} dias a contar da primeira activação do acesso, podes solicitar devolução directamente na página “Compras”. Após análise, o reembolso é enviado por M-Pesa ou e-Mola.`,
-  },
-  {
-    q: 'Posso descarregar o ficheiro PDF ou EPUB para partilhar?',
-    a: 'Não. A Pagefy comercializa direitos de leitura online dentro da plataforma, com marca de água do teu email. A cópia, impressão ou partilha de ficheiros é proibida.',
-  },
-];
+const FAQ_BY_LANG: Record<SupportedLanguage, Array<{ q: string; a: string }>> = {
+  pt: [
+    {
+      q: 'Preciso de cartão bancário internacional para comprar?',
+      a: 'Não. Todos os direitos de leitura na Pagefy são pagos em meticais (MZN) por M-Pesa ou e-Mola, combinando directamente pelo nosso WhatsApp oficial.',
+    },
+    {
+      q: 'Como recebo o e-book depois de pagar?',
+      a: 'Assim que o administrador confirma a transacção M-Pesa ou e-Mola, o título aparece de imediato na secção “Minha biblioteca” da tua conta. Se comprares antes de criar conta, recebes um link único de activação válido por 48 horas.',
+    },
+    {
+      q: 'Posso ler no telemóvel e continuar no computador?',
+      a: 'Sim. O direito de leitura fica associado à tua conta Pagefy. Podes entrar no telemóvel, tablet ou computador e retomar exactamente da página ou passagem onde paraste.',
+    },
+    {
+      q: `Como funciona a garantia de ${GUARANTEE_DAYS} dias?`,
+      a: `Durante ${GUARANTEE_DAYS} dias a contar da primeira activação do acesso, podes solicitar devolução directamente na página “Compras”. Após análise, o reembolso é enviado por M-Pesa ou e-Mola.`,
+    },
+    {
+      q: 'Posso descarregar o ficheiro PDF ou EPUB para partilhar?',
+      a: 'Não. A Pagefy comercializa direitos de leitura online dentro da plataforma, com marca de água do teu email. A cópia, impressão ou partilha de ficheiros é proibida.',
+    },
+  ],
+  en: [
+    {
+      q: 'Do I need an international bank card to buy?',
+      a: 'No. All reading rights on Pagefy are paid in Meticais (MZN) via M-Pesa or e-Mola, arranged directly through our official WhatsApp.',
+    },
+    {
+      q: 'How do I receive the e-book after paying?',
+      a: 'Once the administrator confirms your M-Pesa or e-Mola payment, the title appears immediately in your “My Library” section.',
+    },
+    {
+      q: 'Can I read on my phone and continue on my computer?',
+      a: 'Yes. Reading access is linked to your Pagefy account so you can switch devices and pick up right where you left off.',
+    },
+    {
+      q: `How does the ${GUARANTEE_DAYS}-day guarantee work?`,
+      a: `Within ${GUARANTEE_DAYS} days of activation, you can request a refund directly on the “My Purchases” page.`,
+    },
+    {
+      q: 'Can I download the PDF or EPUB file to share?',
+      a: 'No. Pagefy provides protected online reading within the platform with your email watermark.',
+    },
+  ],
+  es: [
+    {
+      q: '¿Necesito tarjeta bancaria internacional para comprar?',
+      a: 'No. Todos los derechos de lectura en Pagefy se pagan en meticales (MZN) por M-Pesa o e-Mola directamente por WhatsApp.',
+    },
+    {
+      q: '¿Cómo recibo el e-book después de pagar?',
+      a: 'En cuanto el administrador confirma tu pago por M-Pesa o e-Mola, el título aparece de inmediato en “Mi biblioteca”.',
+    },
+    {
+      q: '¿Puedo leer en el móvil y seguir en el ordenador?',
+      a: 'Sí. Tu acceso queda asociado a tu cuenta Pagefy para continuar en cualquier dispositivo desde la última página.',
+    },
+    {
+      q: `¿Cómo funciona la garantía de ${GUARANTEE_DAYS} días?`,
+      a: `Durante ${GUARANTEE_DAYS} días desde la activación, puedes solicitar la devolución en “Mis compras”.`,
+    },
+    {
+      q: '¿Puedo descargar el PDF o EPUB para compartirlo?',
+      a: 'No. Pagefy ofrece lectura protegida en línea con marca de agua de tu correo electrónico.',
+    },
+  ],
+  fr: [
+    {
+      q: 'Ai-je besoin d’une carte bancaire internationale ?',
+      a: 'Non. Tous les accès sur Pagefy se paient en meticais (MZN) via M-Pesa ou e-Mola directement sur notre WhatsApp officiel.',
+    },
+    {
+      q: 'Comment recevoir l’e-book après le paiement ?',
+      a: 'Dès confirmation du paiement par l’administrateur, le titre apparaît immédiatement dans « Ma bibliothèque ».',
+    },
+    {
+      q: 'Puis-je lire sur téléphone et continuer sur ordinateur ?',
+      a: 'Oui. Votre accès est lié à votre compte Pagefy pour reprendre exactement où vous vous êtes arrêté.',
+    },
+    {
+      q: `Comment fonctionne la garantie de ${GUARANTEE_DAYS} jours ?`,
+      a: `Pendant ${GUARANTEE_DAYS} jours après l’activation, vous pouvez demander un remboursement dans « Mes achats ».`,
+    },
+    {
+      q: 'Puis-je télécharger le PDF ou l’EPUB pour le partager ?',
+      a: 'Non. Pagefy propose une lecture protégée en ligne avec le filigrane de votre adresse email.',
+    },
+  ],
+};
 
 export function LandingPage() {
+  const { language, t } = useLanguage();
   const [openIndex, setOpenIndex] = useState<number | null>(0);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const faqItems = FAQ_BY_LANG[language] || FAQ_BY_LANG.pt;
 
   return (
     <div className="bg-[#F5F8FB] text-[#152635]">
@@ -44,11 +116,11 @@ export function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
             <h1 className="text-[28px] sm:text-[40px] lg:text-[44px] font-bold text-[#152635] leading-[1.14] tracking-tight max-w-xl">
-              A forma simples de ler e-books em Moçambique
+              {t('landingHeroTitle')}
             </h1>
 
             <p className="text-base sm:text-lg text-[#526575] leading-relaxed max-w-xl">
-              Adquire o direito de leitura associado à tua conta, paga em meticais por M-Pesa ou e-Mola via WhatsApp e lê em PDF ou EPUB em qualquer dispositivo.
+              {t('landingHeroSubtitle')}
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -56,14 +128,14 @@ export function LandingPage() {
                 to="/entrar?modo=criar"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-sm sm:text-base font-semibold transition-colors whitespace-nowrap"
               >
-                Criar conta gratuita
+                {t('landingCreateAccount')}
                 <ArrowRight size={17} />
               </Link>
               <Link
                 to="/entrar"
                 className="inline-flex items-center justify-center px-6 py-3 rounded-xl border border-[#D6E1E9] bg-white hover:bg-[#EAF7FD] text-[#006C98] text-sm sm:text-base font-semibold transition-colors whitespace-nowrap"
               >
-                Entrar para ver catálogo
+                {t('landingSignInCatalog')}
               </Link>
             </div>
           </div>
@@ -145,10 +217,10 @@ export function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="max-w-2xl mb-10">
             <h2 className="text-[26px] sm:text-[32px] font-bold text-[#152635] leading-tight">
-              Como funciona a Pagefy
+              {t('landingHowTitle')}
             </h2>
             <p className="mt-2 text-base text-[#526575]">
-              Em três passos simples passas da escolha ao leitor protegido, sem precisar de cartão internacional.
+              {t('landingHowSubtitle')}
             </p>
           </div>
 
@@ -197,15 +269,15 @@ export function LandingPage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="mb-8">
             <h2 className="text-[26px] sm:text-[32px] font-bold text-[#152635] leading-tight">
-              Perguntas frequentes
+              {t('landingFaqTitle')}
             </h2>
             <p className="mt-2 text-base text-[#526575]">
-              Respostas rápidas sobre pagamentos, activação e leitura na plataforma.
+              {t('landingFaqSubtitle')}
             </p>
           </div>
 
           <div className="divide-y divide-[#D6E1E9] border-t border-b border-[#D6E1E9]">
-            {FAQ_ITEMS.map((item, idx) => {
+            {faqItems.map((item, idx) => {
               const isOpen = openIndex === idx;
               return (
                 <div key={item.q}>
@@ -239,17 +311,17 @@ export function LandingPage() {
           <div className="mt-10 p-6 sm:p-8 rounded-2xl bg-[#EAF7FD] border border-[#D6E1E9] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-lg font-bold text-[#152635]">
-                Pronto para começar a ler?
+                {t('landingReadyTitle')}
               </h3>
               <p className="text-sm text-[#526575] mt-1">
-                Cria a tua conta em menos de um minuto e explora os e-books disponíveis.
+                {t('landingReadySubtitle')}
               </p>
             </div>
             <Link
               to="/entrar?modo=criar"
               className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Criar conta
+              {t('navSignUp')}
             </Link>
           </div>
         </div>

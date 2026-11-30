@@ -3,8 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, BookOpen, Lock, Mail, Phone, User } from 'lucide-react';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export function AuthPage() {
+  const { t } = useLanguage();
   const {
     firebaseUser,
     isEmailVerified,
@@ -124,12 +126,10 @@ export function AuthPage() {
           </span>
           <div>
             <h1 className="text-xl font-bold text-[#152635]">
-              {mode === 'login' ? 'Entrar na Pagefy' : 'Criar conta Pagefy'}
+              {mode === 'login' ? t('authSignInTitle') : t('authSignUpTitle')}
             </h1>
             <p className="text-sm text-[#526575]">
-              {mode === 'login'
-                ? 'Acede aos teus e-books em qualquer dispositivo.'
-                : 'Regista-te para solicitar acesso e ler online.'}
+              {mode === 'login' ? t('authSignInSubtitle') : t('authSignUpSubtitle')}
             </p>
           </div>
         </div>
@@ -148,7 +148,7 @@ export function AuthPage() {
                 : 'text-[#526575] hover:text-[#152635]'
             }`}
           >
-            Iniciar sessão
+            {t('authTabLogin')}
           </button>
           <button
             type="button"
@@ -162,7 +162,7 @@ export function AuthPage() {
                 : 'text-[#526575] hover:text-[#152635]'
             }`}
           >
-            Criar conta
+            {t('authTabSignup')}
           </button>
         </div>
 
@@ -184,7 +184,7 @@ export function AuthPage() {
                   htmlFor="auth-name"
                   className="block text-sm font-medium text-[#152635] mb-1.5"
                 >
-                  Nome completo
+                  {t('profileFullNameLabel')}
                 </label>
                 <div className="relative">
                   <User
@@ -198,7 +198,7 @@ export function AuthPage() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Ex.: Amélia Guebuza"
+                    placeholder={t('profileFullNamePlaceholder')}
                     className="w-full pl-10 pr-3.5 py-2.5 rounded-lg border border-[#798B99] text-[#152635] text-sm focus:outline-none focus:border-[#006C98] focus:ring-2 focus:ring-[#25A7E0]/20"
                   />
                 </div>
@@ -209,7 +209,7 @@ export function AuthPage() {
                   htmlFor="auth-phone"
                   className="block text-sm font-medium text-[#152635] mb-1.5"
                 >
-                  Telemóvel / WhatsApp <span className="text-[#526575] font-normal">(opcional)</span>
+                  {t('profilePhoneLabel')} <span className="text-[#526575] font-normal">{t('authOptional')}</span>
                 </label>
                 <div className="relative">
                   <Phone
@@ -235,7 +235,7 @@ export function AuthPage() {
               htmlFor="auth-email"
               className="block text-sm font-medium text-[#152635] mb-1.5"
             >
-              Email
+              {t('authEmailLabel')}
             </label>
             <div className="relative">
               <Mail
@@ -260,7 +260,7 @@ export function AuthPage() {
               htmlFor="auth-password"
               className="block text-sm font-medium text-[#152635] mb-1.5"
             >
-              Palavra-passe
+              {t('authPasswordLabel')}
             </label>
             <div className="relative">
               <Lock
@@ -275,7 +275,7 @@ export function AuthPage() {
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder={t('authPasswordPlaceholder')}
                 className="w-full pl-10 pr-3.5 py-2.5 rounded-lg border border-[#798B99] text-[#152635] text-sm focus:outline-none focus:border-[#006C98] focus:ring-2 focus:ring-[#25A7E0]/20"
               />
             </div>
@@ -287,16 +287,16 @@ export function AuthPage() {
             className="w-full py-2.5 px-4 rounded-lg bg-[#006C98] hover:bg-[#005676] disabled:opacity-60 text-white font-semibold text-sm transition-colors cursor-pointer"
           >
             {submitting
-              ? 'A processar...'
+              ? t('authProcessing')
               : mode === 'login'
-                ? 'Iniciar sessão'
-                : 'Criar conta e entrar'}
+                ? t('authTabLogin')
+                : t('authSubmitSignup')}
           </button>
         </form>
 
         <div className="my-5 flex items-center gap-3">
           <div className="h-px flex-1 bg-[#D6E1E9]" />
-          <span className="text-xs font-medium text-[#526575]">ou</span>
+          <span className="text-xs font-medium text-[#526575]">{t('authOr')}</span>
           <div className="h-px flex-1 bg-[#D6E1E9]" />
         </div>
 
@@ -324,7 +324,7 @@ export function AuthPage() {
               d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
             />
           </svg>
-          Continuar com Google
+          {t('authContinueGoogle')}
         </button>
       </div>
     </div>

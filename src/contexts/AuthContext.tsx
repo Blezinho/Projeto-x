@@ -20,7 +20,17 @@ import {
   setSessionHint,
 } from '../lib/localCache';
 import { seedStarterEbooksIfEmpty } from '../data/seedCatalog';
-import { normalizePhoneMZ, UserProfile } from '../types';
+import { normalizePhoneMZ, SupportedLanguage, UserProfile } from '../types';
+
+export interface ProfileUpdateInput {
+  name?: string;
+  fullName?: string;
+  phone?: string;
+  birthDate?: string;
+  language?: SupportedLanguage;
+  coverPhotoUrl?: string;
+  avatarUrl?: string;
+}
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -40,6 +50,7 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   updatePhone: (phone: string) => Promise<void>;
+  updateUserProfile: (updates: ProfileUpdateInput) => Promise<UserProfile | null>;
   resendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<boolean>;
 }
@@ -227,16 +238,82 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function updatePhone(phone: string) {
     if (!firebaseUser || !profile) return;
-    const normalized = normalizePhoneMZ(phone);
-    const updated = { ...profile, phone: normalized };
+    const normalized = normalizePhoneMZ(phone).slice(0, 32);
+    const updatedAt = new Date().toISOString();
+    const updated: UserProfile = { ...profile, phone: normalized, updatedAt };
     setProfile(updated);
     setCachedUserProfile(firebaseUser.uid, updated);
     const userRef = doc(db, 'users', firebaseUser.uid);
+    const { uid: _omitUid, ...firestoreDoc } = updated;
+    void _omitUid;
     try {
-      await setDoc(userRef, updated, { merge: true });
+      await setDoc(userRef, firestoreDoc, { merge: true });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${firebaseUser.uid}`);
     }
+  }
+
+  async function updateUserProfile(
+    updates: ProfileUpdateInput
+  ): Promise<UserProfile | null> {
+    if (!firebaseUser) return null;
+    const base = profile || buildFallbackProfile(firebaseUser);
+    const cleanName =
+      updates.name !== undefined
+        ? updates.name.trim().slice(0, 120) || base.name
+        : base.name;
+    const cleanFullName =
+      updates.fullName !== undefined
+        ? updates.fullName.trim().slice(0, 160)
+        : base.fullName;
+    const cleanPhone =
+      updates.phone !== undefined
+        ? normalizePhoneMZ(updates.phone).slice(0, 32)
+        : base.phone;
+    const cleanBirthDate =
+      updates.birthDate !== undefined
+        ? updates.birthDate.trim().slice(0, 10)
+        : base.birthDate;
+    const cleanLanguage =
+      updates.language !== undefined ? updates.language : base.language;
+    const cleanCover =
+      updates.coverPhotoUrl !== undefined
+        ? updates.coverPhotoUrl.slice(0, 250000)
+        : base.coverPhotoUrl;
+    const cleanAvatar =
+      updates.avatarUrl !== undefined
+        ? updates.avatarUrl.slice(0, 150000)
+        : base.avatarUrl;
+
+    const updatedAt = new Date().toISOString();
+    const nextProfile: UserProfile = {
+      ...base,
+      name: cleanName,
+      ...(cleanFullName !== undefined ? { fullName: cleanFullName } : {}),
+      ...(cleanPhone !== undefined ? { phone: cleanPhone } : {}),
+      ...(cleanBirthDate !== undefined ? { birthDate: cleanBirthDate } : {}),
+      ...(cleanLanguage !== undefined ? { language: cleanLanguage } : {}),
+      ...(cleanCover !== undefined ? { coverPhotoUrl: cleanCover } : {}),
+      ...(cleanAvatar !== undefined ? { avatarUrl: cleanAvatar } : {}),
+      updatedAt,
+    };
+
+    setProfile(nextProfile);
+    setCachedUserProfile(firebaseUser.uid, nextProfile);
+
+    if (updates.name && updates.name.trim() && updates.name.trim() !== firebaseUser.displayName) {
+      void updateProfile(firebaseUser, { displayName: cleanName }).catch(() => undefined);
+    }
+
+    const userRef = doc(db, 'users', firebaseUser.uid);
+    const { uid: _omitUid, ...firestoreDoc } = nextProfile;
+    void _omitUid;
+    try {
+      await setDoc(userRef, firestoreDoc, { merge: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+    }
+    return nextProfile;
   }
 
   async function resendVerificationEmail() {
@@ -277,6 +354,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInWithGoogle,
         signOut,
         updatePhone,
+        updateUserProfile,
         resendVerificationEmail,
         reloadUser,
       }}

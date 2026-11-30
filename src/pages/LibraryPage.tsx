@@ -4,6 +4,7 @@ import { BookOpen, ShieldCheck, Star } from 'lucide-react';
 import { EbookCover } from '../components/EbookCover';
 import { VerifyEmailScreen } from '../components/VerifyEmailScreen';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { fetchEbookById } from '../hooks/useEbooks';
 import {
   subscribeUserActiveEntitlements,
@@ -20,6 +21,7 @@ interface LibraryItem {
 
 export function LibraryPage() {
   const { firebaseUser, isEmailVerified, loading: authLoading } = useAuth();
+  const { t, language } = useLanguage();
   const [entitlements, setEntitlements] = useState<Entitlement[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
   const [ebooksMap, setEbooksMap] = useState<Record<string, Ebook>>({});
@@ -104,15 +106,15 @@ export function LibraryPage() {
           <div className="w-12 h-12 rounded-xl bg-[#EAF7FD] dark:bg-[#1C2C3B] border border-[#D6E1E9] dark:border-[#243444] flex items-center justify-center mx-auto mb-4">
             <BookOpen size={22} color="#006C98" />
           </div>
-          <h1 className="text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">Minha biblioteca</h1>
+          <h1 className="text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">{t('libraryTitle')}</h1>
           <p className="mt-2 text-sm text-[#526575] dark:text-[#94A3B8]">
-            Inicia sessão para aceder aos e-books com acesso activo e retomar a leitura onde paraste.
+            {t('librarySignInDesc')}
           </p>
           <Link
             to="/entrar?next=/biblioteca"
             className="mt-6 inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
           >
-            Entrar na conta
+            {t('signInAccount')}
           </Link>
         </div>
       </div>
@@ -145,39 +147,41 @@ export function LibraryPage() {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-bold text-[#152635] dark:text-[#F1F5F9]">
-              Minha biblioteca
+              {t('libraryTitle')}
             </h1>
             {items.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-full bg-[#EAF7FD] dark:bg-[#006C98]/30 text-[#006C98] dark:text-[#66C7F0] text-xs font-semibold tabular-nums">
-                {items.length === 1 ? '1 título' : `${items.length} títulos`}
+                {items.length === 1
+                  ? t('libraryTitleOne')
+                  : t('libraryTitleMany', { count: items.length })}
               </span>
             )}
           </div>
           <p className="text-sm text-[#526575] dark:text-[#94A3B8] mt-1">
-            Os teus e-books com acesso activo, sincronizados entre telemóvel, tablet e computador.
+            {t('librarySubtitle')}
           </p>
         </div>
         <Link
           to="/"
           className="inline-flex items-center justify-center px-4 py-2 rounded-full border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] text-xs font-semibold text-[#152635] dark:text-[#F1F5F9] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
-          Explorar catálogo
+          {t('exploreCatalog')}
         </Link>
       </div>
 
       {items.length === 0 ? (
         <div className="bg-white dark:bg-[#16222E] rounded-[22px] border border-[#D6E1E9] dark:border-[#243444] p-10 text-center">
           <h2 className="text-lg font-bold text-[#152635] dark:text-[#F1F5F9]">
-            A tua biblioteca ainda está vazia
+            {t('libraryEmptyTitle')}
           </h2>
           <p className="mt-1.5 text-sm text-[#526575] dark:text-[#94A3B8] max-w-md mx-auto">
-            Assim que o pagamento do teu pedido for confirmado (ou activares um link de compra WhatsApp), o e-book aparece aqui automaticamente.
+            {t('libraryEmptyDesc')}
           </p>
           <Link
             to="/"
             className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#006C98] hover:bg-[#005676] text-white text-sm font-semibold"
           >
-            Ver e-books disponíveis
+            {t('seeAvailableEbooks')}
           </Link>
         </div>
       ) : (
@@ -195,7 +199,7 @@ export function LibraryPage() {
                     {ebook.fileType}
                   </span>
                   <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#217346] text-white text-[10px] font-semibold shadow-xs">
-                    Activo
+                    {t('libraryActiveBadge')}
                   </span>
                 </div>
 
@@ -214,7 +218,7 @@ export function LibraryPage() {
 
                     <div className="mt-2.5 space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#526575] dark:text-[#94A3B8]">Progresso</span>
+                        <span className="text-[#526575] dark:text-[#94A3B8]">{t('libraryProgress')}</span>
                         <span className="font-semibold text-[#152635] dark:text-[#F1F5F9] tabular-nums">
                           {pct}%
                         </span>
@@ -229,7 +233,9 @@ export function LibraryPage() {
 
                     <p className="mt-2 text-[11px] text-[#526575] dark:text-[#94A3B8] inline-flex items-center gap-1 max-w-full">
                       <ShieldCheck size={12} className="text-[#217346] dark:text-[#4ADE80] shrink-0" />
-                      <span className="truncate">Garantia {formatDateMZ(entitlement.guaranteeEndsAt)}</span>
+                      <span className="truncate">
+                        {t('libraryGuarantee')} {formatDateMZ(entitlement.guaranteeEndsAt, language)}
+                      </span>
                     </p>
                   </div>
 
@@ -241,15 +247,15 @@ export function LibraryPage() {
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#006C98] hover:bg-[#005676] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <BookOpen size={14} />
-                      {pct > 0 ? 'Continuar' : 'Ler agora'}
+                      {pct > 0 ? t('libraryContinue') : t('libraryReadNow')}
                     </Link>
                     <Link
                       to={`/ebook/${ebook.id}#avaliar`}
                       state={{ ebook }}
                       onMouseEnter={prefetchEbookDetail}
                       onPointerDown={prefetchEbookDetail}
-                      title="Avaliar e-book"
-                      aria-label={`Avaliar ${ebook.title}`}
+                      title={t('libraryRateTitle')}
+                      aria-label={`${t('libraryRateTitle')}: ${ebook.title}`}
                       className="inline-flex items-center justify-center p-2 rounded-xl border border-[#D6E1E9] dark:border-[#243444] text-[#152635] dark:text-[#F1F5F9] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B]"
                     >
                       <Star size={14} fill="#F29A0A" color="#F29A0A" />

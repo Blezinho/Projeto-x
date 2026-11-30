@@ -1,12 +1,19 @@
 export type UserRole = 'user' | 'seller' | 'admin';
+export type SupportedLanguage = 'pt' | 'en' | 'es' | 'fr';
 
 export interface UserProfile {
   uid: string;
   name: string;
+  fullName?: string;
   email: string;
   phone?: string;
+  birthDate?: string;
+  language?: SupportedLanguage;
+  coverPhotoUrl?: string;
+  avatarUrl?: string;
   role: UserRole;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type EbookFileType = 'pdf' | 'epub';
@@ -224,9 +231,16 @@ export function formatRating(avg: number): string {
   return avg.toFixed(1).replace('.', ',');
 }
 
-export function formatDateMZ(iso: string): string {
+const LOCALE_BY_LANG: Record<SupportedLanguage, string> = {
+  pt: 'pt-MZ',
+  en: 'en-GB',
+  es: 'es-ES',
+  fr: 'fr-FR',
+};
+
+export function formatDateMZ(iso: string, lang: SupportedLanguage = 'pt'): string {
   try {
-    return new Intl.DateTimeFormat('pt-MZ', {
+    return new Intl.DateTimeFormat(LOCALE_BY_LANG[lang] || 'pt-MZ', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',

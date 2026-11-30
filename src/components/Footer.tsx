@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { ADMIN_EMAIL, ADMIN_WHATSAPP, GUARANTEE_DAYS } from '../config';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export function Footer() {
   const { firebaseUser } = useAuth();
+  const { t } = useLanguage();
 
   return (
     <footer className="bg-white border-t border-[#D6E1E9]">
@@ -11,12 +13,12 @@ export function Footer() {
         <div className="space-y-2">
           <p className="font-bold text-base text-[#152635]">Pagefy Moçambique</p>
           <p className="text-xs leading-relaxed">
-            Direitos de leitura digital em PDF e EPUB associados à tua conta. Pagamento por M-Pesa e e-Mola (MZN) com garantia de {GUARANTEE_DAYS} dias.
+            {t('footerTagline', { days: GUARANTEE_DAYS })}
           </p>
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-[#152635]">Contactos</p>
+          <p className="font-semibold text-[#152635]">{t('footerContacts')}</p>
           <p className="text-xs">
             WhatsApp:{' '}
             <a
@@ -40,35 +42,35 @@ export function Footer() {
         </div>
 
         <div className="space-y-2">
-          <p className="font-semibold text-[#152635]">Navegação e Legal</p>
+          <p className="font-semibold text-[#152635]">{t('footerNavLegal')}</p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
             {firebaseUser ? (
               <>
                 <Link to="/" className="hover:text-[#152635] transition-colors">
-                  Marketplace
+                  {t('navMarketplace')}
                 </Link>
                 <Link to="/biblioteca" className="hover:text-[#152635] transition-colors">
-                  Minha biblioteca
+                  {t('navLibrary')}
                 </Link>
                 <Link to="/compras" className="hover:text-[#152635] transition-colors">
-                  Compras
+                  {t('navOrdersShort')}
                 </Link>
               </>
             ) : (
               <>
                 <Link to="/entrar" className="hover:text-[#152635] transition-colors">
-                  Entrar
+                  {t('navSignIn')}
                 </Link>
                 <Link to="/entrar?modo=criar" className="hover:text-[#152635] transition-colors">
-                  Criar conta
+                  {t('navSignUp')}
                 </Link>
               </>
             )}
             <Link to="/termos" className="hover:text-[#152635] transition-colors">
-              Termos de Uso
+              {t('navTerms')}
             </Link>
             <Link to="/privacidade" className="hover:text-[#152635] transition-colors">
-              Privacidade
+              {t('navPrivacyShort')}
             </Link>
           </div>
         </div>

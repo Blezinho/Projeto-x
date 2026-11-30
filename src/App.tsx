@@ -6,6 +6,7 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import {
   loadActivateAccessPage,
@@ -15,6 +16,7 @@ import {
   loadLibraryPage,
   loadOrdersPage,
   loadPrivacyPage,
+  loadProfilePage,
   loadPublicSaleLinkPage,
   loadReaderPage,
   loadTermsPage,
@@ -29,6 +31,7 @@ const EbookDetailPage = lazy(loadEbookDetailPage);
 const LibraryPage = lazy(loadLibraryPage);
 const OrdersPage = lazy(loadOrdersPage);
 const PrivacyPage = lazy(loadPrivacyPage);
+const ProfilePage = lazy(loadProfilePage);
 const PublicSaleLinkPage = lazy(loadPublicSaleLinkPage);
 const ReaderPage = lazy(loadReaderPage);
 const TermsPage = lazy(loadTermsPage);
@@ -63,6 +66,7 @@ function AppShell() {
         <Route path="/ebook/:ebookId" element={<EbookDetailPage />} />
         <Route path="/compras" element={<OrdersPage />} />
         <Route path="/biblioteca" element={<LibraryPage />} />
+        <Route path="/perfil" element={<ProfilePage />} />
         <Route path="/ler/:ebookId" element={<ReaderPage />} />
         <Route path="/v/:ebookId" element={<PublicSaleLinkPage />} />
         <Route path="/admin" element={<AdminPage />} />
@@ -105,9 +109,11 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <AppShell />
-          </BrowserRouter>
+          <LanguageProvider>
+            <BrowserRouter>
+              <AppShell />
+            </BrowserRouter>
+          </LanguageProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

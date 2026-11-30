@@ -21,14 +21,17 @@ import {
   Star,
   Store,
   Sun,
+  User as UserIcon,
   Users,
   X,
 } from 'lucide-react';
 import { ADMIN_WHATSAPP } from '../config';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { subscribeUserOrders } from '../lib/orders';
 import { prefetchRoute } from '../lib/routePrefetch';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { AdminView } from './admin/adminTypes';
 
 interface NotificationSummary {
@@ -66,6 +69,7 @@ export function AppSidebarShell({
   children,
 }: AppSidebarShellProps) {
   const { firebaseUser, profile, isAdmin, signOut } = useAuth();
+  const { t } = useLanguage();
   const { themeMode, toggleTheme, setDarkScopeActive } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -96,9 +100,9 @@ export function AppSidebarShell({
   const displayName =
     profile?.name ||
     firebaseUser?.displayName ||
-    (isAdmin ? 'Administrador Pagefy' : 'Leitor Pagefy');
+    (isAdmin ? t('adminDefaultName') : t('readerDefaultName'));
   const displayEmail = firebaseUser?.email || '';
-  const photoUrl = firebaseUser?.photoURL;
+  const photoUrl = profile?.avatarUrl || firebaseUser?.photoURL;
 
   const initials =
     displayName
@@ -119,16 +123,18 @@ export function AppSidebarShell({
     (isOnAdminRoute && adminActiveView
       ? ADMIN_VIEW_LABELS[adminActiveView]
       : location.pathname.startsWith('/biblioteca')
-        ? 'Minha biblioteca'
+        ? t('pageTitleLibrary')
         : location.pathname.startsWith('/compras')
-          ? 'Minhas compras'
-          : location.pathname.startsWith('/ebook/')
-            ? 'Detalhes do e-book'
-            : location.pathname.startsWith('/privacidade')
-              ? 'Privacidade e Segurança'
-              : location.pathname.startsWith('/termos')
-                ? 'Termos de Uso'
-                : 'Catálogo');
+          ? t('pageTitleOrders')
+          : location.pathname.startsWith('/perfil')
+            ? t('pageTitleProfile')
+            : location.pathname.startsWith('/ebook/')
+              ? t('pageTitleDetails')
+              : location.pathname.startsWith('/privacidade')
+                ? t('pageTitlePrivacy')
+                : location.pathname.startsWith('/termos')
+                  ? t('pageTitleTerms')
+                  : t('pageTitleCatalog'));
 
   const pendingOrdersCount = isAdmin
     ? adminNotifications?.pendingOrdersCount ?? 0
@@ -208,7 +214,7 @@ export function AppSidebarShell({
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(false)}
-          aria-label="Fechar menu lateral"
+          aria-label={t('closeMenu')}
           className="lg:hidden p-2 rounded-xl text-[#526575] dark:text-[#94A3B8] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] cursor-pointer"
         >
           <X size={20} />
@@ -410,7 +416,7 @@ export function AppSidebarShell({
 
             <div className="pt-3 mt-3 border-t border-[#D6E1E9] dark:border-[#243444] space-y-1.5">
               <p className="px-3.5 text-[11px] font-semibold text-[#798B99] dark:text-[#64748B]">
-                Montra e leitura
+                {t('showcaseAndReading')}
               </p>
               <button
                 type="button"
@@ -418,20 +424,32 @@ export function AppSidebarShell({
                 className={navItemClass(!isOnAdminRoute && isRouteActive('/'))}
               >
                 <Store size={18} className="shrink-0" />
-                <span className="truncate">Catálogo</span>
+                <span className="truncate">{t('navCatalog')}</span>
               </button>
               <button
                 type="button"
+                onMouseEnter={() => prefetchRoute('/biblioteca')}
+                onPointerDown={() => prefetchRoute('/biblioteca')}
                 onClick={() => goToPath('/biblioteca')}
                 className={navItemClass(isRouteActive('/biblioteca'))}
               >
                 <BookMarked size={18} className="shrink-0" />
-                <span className="truncate">Minha biblioteca</span>
+                <span className="truncate">{t('navLibrary')}</span>
+              </button>
+              <button
+                type="button"
+                onMouseEnter={() => prefetchRoute('/perfil')}
+                onPointerDown={() => prefetchRoute('/perfil')}
+                onClick={() => goToPath('/perfil')}
+                className={navItemClass(isRouteActive('/perfil'))}
+              >
+                <UserIcon size={18} className="shrink-0" />
+                <span className="truncate">{t('navProfile')}</span>
               </button>
             </div>
           </>
         ) : (
-          /* Utilizador comum: apenas leitura, catálogo, compras, privacidade/termos e suporte */
+          /* Utilizador comum: leitura, catálogo, compras, perfil, privacidade/termos e suporte */
           <>
             <button
               type="button"
@@ -439,7 +457,7 @@ export function AppSidebarShell({
               className={navItemClass(isRouteActive('/'))}
             >
               <Store size={18} className="shrink-0" />
-              <span className="truncate">Catálogo</span>
+              <span className="truncate">{t('navCatalog')}</span>
             </button>
 
             <button
@@ -450,7 +468,7 @@ export function AppSidebarShell({
               className={navItemClass(isRouteActive('/biblioteca'))}
             >
               <BookMarked size={18} className="shrink-0" />
-              <span className="truncate">Minha biblioteca</span>
+              <span className="truncate">{t('navLibrary')}</span>
             </button>
 
             <button
@@ -466,13 +484,24 @@ export function AppSidebarShell({
             >
               <span className="inline-flex items-center gap-3 min-w-0">
                 <ShoppingBag size={18} className="shrink-0" />
-                <span className="truncate">Minhas compras</span>
+                <span className="truncate">{t('navOrders')}</span>
               </span>
               {pendingOrdersCount > 0 && (
                 <span className="text-[11px] font-bold tabular-nums">
                   {pendingOrdersCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onMouseEnter={() => prefetchRoute('/perfil')}
+              onPointerDown={() => prefetchRoute('/perfil')}
+              onClick={() => goToPath('/perfil')}
+              className={navItemClass(isRouteActive('/perfil'))}
+            >
+              <UserIcon size={18} className="shrink-0" />
+              <span className="truncate">{t('navProfile')}</span>
             </button>
 
             <div className="pt-3 mt-3 border-t border-[#D6E1E9] dark:border-[#243444] space-y-1.5">
@@ -482,7 +511,7 @@ export function AppSidebarShell({
                 className={navItemClass(isRouteActive('/privacidade'))}
               >
                 <ShieldCheck size={18} className="shrink-0" />
-                <span className="truncate">Privacidade e Segurança</span>
+                <span className="truncate">{t('navPrivacy')}</span>
               </button>
 
               <button
@@ -491,7 +520,7 @@ export function AppSidebarShell({
                 className={navItemClass(isRouteActive('/termos'))}
               >
                 <FileText size={18} className="shrink-0" />
-                <span className="truncate">Termos de Uso</span>
+                <span className="truncate">{t('navTerms')}</span>
               </button>
             </div>
           </>
@@ -505,7 +534,7 @@ export function AppSidebarShell({
           className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-[#526575] dark:text-[#CBD5E1] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] hover:text-[#152635] dark:hover:text-white transition-colors"
         >
           <Headphones size={18} className="shrink-0" />
-          <span className="truncate">Suporte</span>
+          <span className="truncate">{t('navSupport')}</span>
         </a>
       </nav>
 
@@ -517,7 +546,7 @@ export function AppSidebarShell({
           className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-[#B42318] dark:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#3B1719] transition-colors cursor-pointer"
         >
           <LogOut size={18} className="shrink-0" />
-          <span>Sair</span>
+          <span>{t('navSignOut')}</span>
         </button>
       </div>
     </div>
@@ -557,7 +586,7 @@ export function AppSidebarShell({
             <button
               type="button"
               onClick={handleHamburgerClick}
-              aria-label="Abrir menu lateral"
+              aria-label={t('openMenu')}
               className="w-10 h-10 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] flex items-center justify-center text-[#152635] dark:text-[#F1F5F9] cursor-pointer shrink-0"
             >
               <Menu size={20} />
@@ -567,19 +596,21 @@ export function AppSidebarShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <LanguageSwitcher compact darkSurface />
+
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={
                 themeMode === 'dark'
-                  ? 'Mudar para modo claro'
-                  : 'Mudar para modo escuro'
+                  ? t('darkModeToLight')
+                  : t('darkModeToDark')
               }
               title={
                 themeMode === 'dark'
-                  ? 'Mudar para modo claro'
-                  : 'Mudar para modo escuro'
+                  ? t('darkModeToLight')
+                  : t('darkModeToDark')
               }
               className="w-10 h-10 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] flex items-center justify-center text-[#526575] dark:text-[#CBD5E1] cursor-pointer"
             >
@@ -591,13 +622,13 @@ export function AppSidebarShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Notificações"
+                aria-label={t('notifications')}
                 className="relative w-10 h-10 rounded-xl border border-[#D6E1E9] dark:border-[#243444] bg-white dark:bg-[#16222E] hover:bg-[#F5F8FB] dark:hover:bg-[#1C2C3B] flex items-center justify-center text-[#526575] dark:text-[#CBD5E1] cursor-pointer"
               >
                 <Bell size={18} />
                 {totalAlerts > 0 && (
                   <span
-                    aria-label={`${totalAlerts} notificações`}
+                    aria-label={`${totalAlerts} ${t('notifications')}`}
                     className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#F29A0A] ring-2 ring-white dark:ring-[#16222E]"
                   />
                 )}
@@ -612,17 +643,17 @@ export function AppSidebarShell({
                   <div className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white dark:bg-[#16222E] border border-[#D6E1E9] dark:border-[#243444] shadow-lg p-4 z-20 space-y-3">
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-bold text-[#152635] dark:text-[#F1F5F9]">
-                        Notificações
+                        {t('notifications')}
                       </p>
                       <span className="text-xs text-[#526575] dark:text-[#94A3B8] tabular-nums">
-                        {totalAlerts} pendentes
+                        {totalAlerts} {t('pendingLabel')}
                       </span>
                     </div>
 
                     {isAdmin ? (
                       totalAlerts === 0 ? (
                         <p className="text-xs text-[#526575] dark:text-[#94A3B8] py-2">
-                          Tudo em dia. Não existem pedidos ou devoluções por tratar.
+                          {t('allCaughtUp')}
                         </p>
                       ) : (
                         <div className="space-y-2">
@@ -633,8 +664,8 @@ export function AppSidebarShell({
                               className="w-full text-left p-3 rounded-xl bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs text-[#8A5700] dark:text-[#FCD34D] font-semibold hover:opacity-90 cursor-pointer"
                             >
                               {pendingOrdersCount === 1
-                                ? '1 pedido a aguardar confirmação de pagamento'
-                                : `${pendingOrdersCount} pedidos a aguardar confirmação de pagamento`}
+                                ? t('adminPendingConfirmOne')
+                                : t('adminPendingConfirmMany', { count: pendingOrdersCount })}
                             </button>
                           )}
                           {pendingRefundsCount > 0 && (
@@ -644,8 +675,8 @@ export function AppSidebarShell({
                               className="w-full text-left p-3 rounded-xl bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs text-[#8A5700] dark:text-[#FCD34D] font-semibold hover:opacity-90 cursor-pointer"
                             >
                               {pendingRefundsCount === 1
-                                ? '1 pedido de devolução por tratar'
-                                : `${pendingRefundsCount} pedidos de devolução por tratar`}
+                                ? t('adminPendingRefundOne')
+                                : t('adminPendingRefundMany', { count: pendingRefundsCount })}
                             </button>
                           )}
                         </div>
@@ -653,14 +684,14 @@ export function AppSidebarShell({
                     ) : userPendingOrdersCount === 0 ? (
                       <div className="space-y-2">
                         <p className="text-xs text-[#526575] dark:text-[#94A3B8] py-1">
-                          Não tens pedidos pendentes de pagamento.
+                          {t('noPendingOrders')}
                         </p>
                         <button
                           type="button"
                           onClick={() => goToPath('/biblioteca')}
                           className="w-full text-left p-3 rounded-xl bg-[#EAF7FD] dark:bg-[#006C98]/20 border border-[#D6E1E9] dark:border-[#243444] text-xs text-[#006C98] dark:text-[#66C7F0] font-semibold cursor-pointer"
                         >
-                          Ir para Minha biblioteca
+                          {t('goToLibrary')}
                         </button>
                       </div>
                     ) : (
@@ -670,8 +701,8 @@ export function AppSidebarShell({
                         className="w-full text-left p-3 rounded-xl bg-[#FEF7E6] dark:bg-[#2C220E] border border-[#F2D299] dark:border-[#785315] text-xs text-[#8A5700] dark:text-[#FCD34D] font-semibold hover:opacity-90 cursor-pointer"
                       >
                         {userPendingOrdersCount === 1
-                          ? 'Tens 1 pedido a aguardar pagamento por M-Pesa/e-Mola'
-                          : `Tens ${userPendingOrdersCount} pedidos a aguardar pagamento por M-Pesa/e-Mola`}
+                          ? t('pendingOrdersNoticeOne')
+                          : t('pendingOrdersNoticeMany', { count: userPendingOrdersCount })}
                       </button>
                     )}
                   </div>
@@ -679,8 +710,14 @@ export function AppSidebarShell({
               )}
             </div>
 
-            {/* Nome e avatar redondo */}
-            <div className="flex items-center gap-2.5 pl-1">
+            {/* Nome e avatar redondo clicável para abrir o perfil */}
+            <Link
+              to="/perfil"
+              onMouseEnter={() => prefetchRoute('/perfil')}
+              onPointerDown={() => prefetchRoute('/perfil')}
+              title={t('navProfile')}
+              className="flex items-center gap-2.5 pl-1 rounded-xl hover:opacity-90 transition-opacity"
+            >
               <div className="hidden sm:block text-right min-w-0">
                 <p className="text-sm font-semibold text-[#152635] dark:text-[#F1F5F9] leading-tight truncate max-w-[160px]">
                   {displayName}
@@ -701,7 +738,7 @@ export function AppSidebarShell({
                   {initials}
                 </div>
               )}
-            </div>
+            </Link>
           </div>
         </header>
 
